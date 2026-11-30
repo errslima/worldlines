@@ -13,11 +13,10 @@ when something changes.
 
 | Area | State |
 | --- | --- |
-| Front page: header, "Add my worldline" button, rotating demo cube | Live |
+| Front page: world map with approved worldlines in a rotating space-time cube | Live |
 | Add page: birth stay, other stays, address search, live preview | Live |
 | Anonymous submission: public ID and secret claim code (copy, download) | Live |
 | Moderation queue and password-protected admin page | Live |
-| Front page as a world map with real worldlines | **Next.** Approach agreed, not built |
 | Email the claim code to myself | Deferred |
 | Link a worldline to an identity: Google login, or email and password | Deferred |
 
@@ -27,22 +26,35 @@ when something changes.
 
 - A header reading **"The worldlines project"** top left, and an **"Add my worldline"**
   button top right that links to the add page.
-- Apart from the header, only the rotating space-time cube animation: no other text and no
-  link back to the 1f517 projects index.
-- Currently it shows three demo worldlines (`static/assets/home.js`).
-- **Next:** replace the demo with a world map that **automatically centres on the places where
-  worldlines exist** (zooming out as they spread), showing approved worldlines with a rotating
-  space-time-cube animation like the placeholder. Agreed approach:
-  - [MapLibre GL JS](https://maplibre.org/) (open source) with OpenStreetMap-based vector tiles
-    from [OpenFreeMap](https://openfreemap.org/) (free, no key). Self-hosted Protomaps is the
-    fallback. The map's colours and theme must be customisable through the style JSON and
-    match the site's light and dark tokens.
-  - [deck.gl](https://deck.gl/) for the 3D worldlines (`[lon, lat, time-as-altitude]` paths) over
-    the tilted, slowly rotating map.
+- Apart from the header, only the map with its space-time cube: no other text (map labels and
+  the required, compact map attribution aside) and no link back to the 1f517 projects index.
+- **World map** (`static/assets/map.js`) showing all **approved** worldlines. It **automatically
+  centres on the places where worldlines exist**, zooming out as they spread; with none it shows
+  Europe and the Atlantic.
+  - **The cube:** the map is the cube's floor, a square around all places with a 25% margin
+    (at least 2.5 km). Time runs upward as altitude, from the earliest birth (bottom) to today
+    (top), and the cube is as tall as it is wide.
+  - **Lines:** each worldline follows the Path rules below. A faint footprint lies on the map,
+    the future is faint and the past solid, and a marker shows where the person is at the
+    sweeping "now".
+  - **Animation:** like the placeholder, a translucent "now" plane sweeps from bottom to top
+    every 14 s and the view rotates slowly. Rotation pauses for 8 s after the visitor drags,
+    zooms or uses the keyboard. With `prefers-reduced-motion` there's no rotation and the plane
+    stays at today.
+  - **Camera:** pitched 55°, zoomed so the cube fits at any bearing, and lifted so the cube's
+    middle (not its floor) is centred.
+- **Map stack**, decided with the owner:
+  - [MapLibre GL JS](https://maplibre.org/) 5 (open source) with OpenStreetMap-based vector tiles
+    from [OpenFreeMap](https://openfreemap.org/) (free, no key; attribution required and shown).
+    Self-hosted Protomaps is the fallback.
+  - [deck.gl](https://deck.gl/) 9 (`MapboxOverlay`) draws the cube and the worldlines in 3D.
   - Plain OSM raster tiles (`tile.openstreetmap.org`) are ruled out: they can't be restyled and
     their usage policy is restrictive.
-  - Libraries are self-hosted under `static/assets/vendor/` (no CDNs, see Constraints). The CSP
-    must then allow the tile host in `connect-src`/`img-src` and `blob:` workers.
+- **The map style is ours and customisable:** `mapStyle()` in `map.js` builds it from the
+  `--map-*` colour tokens in `style.css` (land, water, green, road, border, label, building),
+  with light and dark sets. Worldline colours are `--line-1` … `--line-6`, and the cube and plane
+  use `--edge` and `--plane`. To restyle, change the tokens; to show more or less map detail,
+  edit the layer list in `mapStyle()`.
 
 ### Add page (`/add/`)
 
@@ -115,8 +127,13 @@ and the map must use it too.
 ## Constraints and conventions
 
 - **Same-origin only:** the app's CSP is `default-src 'none'; script-src 'self'; style-src 'self';
-  img-src 'self' data:; connect-src 'self'`. No CDNs, inline scripts or inline styles. Third-party
-  services (Photon) are proxied through the server, so browsers only talk to 1f517.com.
+  img-src 'self' data:; connect-src 'self'`. No CDNs, inline scripts or inline styles.
+  - Libraries are vendored in `static/assets/vendor/`, which lists versions and checksums.
+  - Photon is proxied through the server, so browsers only talk to 1f517.com.
+  - **The one exception is the map tiles:** the front page and MapLibre's worker script
+    (`MAP_CSP` in `server.py`) may also connect to `https://tiles.openfreemap.org`. A worker is
+    governed by its own script's CSP, so the worker file needs `MAP_CSP` as well.
+  - MapLibre's CSP build is used, so there are no `blob:` workers.
 - **Prefix-agnostic:** Caddy strips `/worldlines`, so the app runs at `/`. All links, fetches
   and redirects are **relative** (`add/`, `../api/`). Only the admin cookie path uses
   `WORLDLINES_BASE_PATH`.
@@ -177,11 +194,15 @@ derived on the client.
 - `store.py`: SQLite storage. `admin.py`: login and moderation routes.
 - `static/index.html`, `add.html`, `admin.html`, `admin-login.html`: the pages.
 - `static/assets/`:
-  - `cube.js` (`WorldlineCube(canvas, lines)`)
-  - `worldline.js` (path rules)
-  - `add.js`, `admin.js`, `admin-login.js`, `home.js`, `style.css`
-- `tests/test_app.py`: API, validation and moderation tests.
-- `tests/test_browser.py`: Playwright tests for the path rules and the full add → moderate flow.
+  - `map.js`: front-page map, cube and animation
+  - `cube.js`: `WorldlineCube(canvas, lines)`, the canvas cube used for the add-page preview
+  - `worldline.js`: path rules
+  - `add.js`, `admin.js`, `admin-login.js`, `style.css`
+  - `vendor/`: MapLibre and deck.gl
+- `tests/test_app.py`: API, validation, moderation and CSP tests.
+- `tests/test_browser.py`: Playwright tests (software WebGL) for the path rules, the full
+  add → moderate flow and the map picking up approved worldlines. Tiles are blocked, so it runs
+  offline.
 - `deploy/`: systemd unit, deploy script, admin-password script, pinned `requirements.txt`.
 
 ## Development

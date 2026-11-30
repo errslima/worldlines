@@ -58,6 +58,11 @@ async def test_pages_and_relative_redirects(client):
         response = await client.get(path)
         assert response.status == 200
         assert "script-src 'self'" in response.headers['Content-Security-Policy']
+    # Only the map page and MapLibre's worker (which fetches the tiles) may reach OpenFreeMap.
+    for path, allowed in (('/', True), ('/add/', False), ('/assets/vendor/maplibre-gl-csp-worker.js', True),
+                          ('/assets/map.js', False)):
+        csp = (await client.get(path)).headers['Content-Security-Policy']
+        assert ('https://tiles.openfreemap.org' in csp) is allowed, path
     for path, location in (('/add', 'add/'), ('/admin', 'admin/')):
         response = await client.get(path, allow_redirects=False)
         assert response.status == 308 and response.headers['Location'] == location

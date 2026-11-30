@@ -24,6 +24,9 @@ SECURITY_HEADERS = {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
 }
+# The front-page map also fetches vector tiles and fonts from OpenFreeMap; MapLibre's worker is ours.
+MAP_CSP = ("default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+           "connect-src 'self' https://tiles.openfreemap.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def random_code(length):
@@ -89,6 +92,9 @@ def create_app(db_path=None, places=None):
     submit_total = Limit(300, 24 * 3600)
 
     async def security_headers(request, response):
+        # A worker is governed by the CSP of its own script, and MapLibre's worker fetches the tiles.
+        if request.path == '/assets/vendor/maplibre-gl-csp-worker.js':
+            response.headers['Content-Security-Policy'] = MAP_CSP
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         response.headers.setdefault('Cache-Control', 'no-cache')
@@ -96,9 +102,9 @@ def create_app(db_path=None, places=None):
     async def close_places(app):
         await places.close()
 
-    def page(name):
+    def page(name, headers=None):
         async def handler(request):
-            return web.FileResponse(STATIC / name)
+            return web.FileResponse(STATIC / name, headers=headers)
         return handler
 
     def redirect(location):
@@ -159,7 +165,7 @@ def create_app(db_path=None, places=None):
 
     app.on_response_prepare.append(security_headers)
     app.on_cleanup.append(close_places)
-    app.router.add_get('/', page('index.html'))
+    app.router.add_get('/', page('index.html', {'Content-Security-Policy': MAP_CSP}))
     app.router.add_get('/add', redirect('add/'))
     app.router.add_get('/add/', page('add.html'))
     app.router.add_static('/assets/', STATIC / 'assets')

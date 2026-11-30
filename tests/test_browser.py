@@ -36,7 +36,9 @@ async def site(aiohttp_server, monkeypatch):
 async def browser():
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch()
+            # Software WebGL for the map.
+            browser = await playwright.chromium.launch(
+                args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         except Exception as error:
             pytest.skip(f'Chromium for Playwright is not installed: {error}')
         yield browser
@@ -151,4 +153,11 @@ async def test_add_and_moderate(site, browser):
     [public] = await page.evaluate("fetch('../api/worldlines').then(r => r.json())")
     assert public['birth']['until'] == '2006'
     assert [c['from'] for c in public['chapters']] == ['2006', '2010-07-01']
+
+    # The front-page map picks up the approved worldline. Tiles are blocked to keep tests offline.
+    await page.route('https://tiles.openfreemap.org/**', lambda route: route.abort())
+    await page.goto(site)
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
+    await expect(page.locator('#map canvas')).to_have_count(2)  # MapLibre's and deck.gl's
+    await page.wait_for_timeout(500)
     assert errors == []

@@ -17,6 +17,17 @@
   --line-1: #d9622b;
   --line-2: #2f7fc1;
   --line-3: #2f9b6a;
+  --line-4: #8e5bc8;
+  --line-5: #c8a12a;
+  --line-6: #c84b7a;
+  /* Front-page map (static/assets/map.js builds its MapLibre style from these). */
+  --map-land: #f1efe9;
+  --map-water: #cddfec;
+  --map-green: #dde6d2;
+  --map-road: #ffffff;
+  --map-border: #b9b3a8;
+  --map-label: #6b6b70;
+  --map-building: #e4e0d6;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -36,6 +47,16 @@
     --line-1: #f08a4b;
     --line-2: #5fa8e8;
     --line-3: #4fc28c;
+    --line-4: #b48ae8;
+    --line-5: #e2c25a;
+    --line-6: #ec7aa5;
+    --map-land: #161a22;
+    --map-water: #0b1119;
+    --map-green: #18211c;
+    --map-road: #272c37;
+    --map-border: #3d4350;
+    --map-label: #8c8c95;
+    --map-building: #1f232d;
   }
 }
 * { box-sizing: border-box; }
@@ -79,6 +100,13 @@ code, .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   display: block; cursor: grab; touch-action: none; outline: none;
 }
 .stage canvas:active, .preview-stage canvas:active { cursor: grabbing; }
+#map { position: absolute; inset: 0; background: var(--map-land); }
+#map .maplibregl-canvas { cursor: grab; }
+#map .maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--bg) 85%, transparent); color: var(--muted); }
+#map .maplibregl-ctrl-attrib a { color: inherit; }
+@media (prefers-color-scheme: dark) {
+  #map .maplibregl-ctrl-attrib-button { filter: invert(1); }
+}
 
 /* Shared page text */
 .page-title { font-size: clamp(1.6rem, 4vw, 2.2rem); letter-spacing: -.03em; line-height: 1.2; margin: .5rem 0; }
