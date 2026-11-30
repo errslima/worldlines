@@ -75,14 +75,16 @@
     const side = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 2000) * 1.25;
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
       .map(([dx, dy]) => toLngLat([centre[0] + dx * side / 2, centre[1] + dy * side / 2]));
-    const centreLngLat = toLngLat(centre);
-    // deck.gl altitudes are real metres; Mercator stretches distances by 1/cos(latitude).
-    const height = side * Math.cos(centreLngLat[1] * Math.PI / 180);
     const now = WorldlinePath.now();
     const t0 = Math.min(now - 1, ...paths.map((path) => path[0][0]));
     const lines = paths.map((path) => path.map(([t, place]) => ({ t: (t - t0) / (now - t0), lon: place.lon, lat: place.lat })));
-    return { centre: centreLngLat, side, corners, height, lines };
+    return { centre: toLngLat(centre), side, corners, lines };
   }
+
+  // Altitude at time t (0 bottom, 1 top) above a point. deck.gl altitudes are real metres, which
+  // Mercator enlarges by 1/cos(latitude) at each point; scaling by cos(latitude) keeps the cube a
+  // box even when its floor spans the world.
+  const altitude = (t, lat) => t * scene.side * Math.cos(lat * Math.PI / 180);
 
   let tokens = readTokens();
   let scene = buildScene([]);
@@ -94,6 +96,16 @@
     style: mapStyle(tokens.map),
     center: scene.centre,
     zoom: 2,
+    // Worldlines can span continents: allow zooming out past one world width, and draw a
+    // single world so deck.gl doesn't repeat the cube on every copy.
+    minZoom: -2,
+    renderWorldCopies: false,
+    // MapLibre normally won't zoom out past the world filling the screen vertically (worse when
+    // pitched), which leaves a world-sized cube too big to fit. Only keep the centre on the map.
+    transformConstrain: (center, zoom) => ({
+      center: new maplibregl.LngLat(Math.max(-180, Math.min(180, center.lng)), Math.max(-80, Math.min(80, center.lat))),
+      zoom: Math.max(-2, Math.min(22, zoom)),
+    }),
     pitch: PITCH,
     maxPitch: 70,
     attributionControl: { compact: true },
@@ -101,18 +113,35 @@
   const overlay = new deck.MapboxOverlay({ interleaved: false, layers: [] });
   map.addControl(overlay);
 
-  // Zoom so the cube fits at any bearing, and lift it so its middle, not its floor, is centred.
+  // The cube's screen extent at a zoom and bearing, measured with deck.gl's projection
+  // (perspective makes a tall cube's top loom large, so it can't be computed from the floor).
+  function extent(zoom, bearing, width, height) {
+    const viewport = new deck.WebMercatorViewport({
+      width, height, zoom, bearing, pitch: PITCH, longitude: scene.centre[0], latitude: scene.centre[1],
+    });
+    const points = [0, 1].flatMap((t) => scene.corners.map(([lon, lat]) => viewport.project([lon, lat, altitude(t, lat)])));
+    const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
+    return { width: Math.max(...xs) - Math.min(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  }
+
+  // Zoom in as far as the cube still fits at every bearing, then centre its middle, not its floor.
   function fit() {
-    const pitch = PITCH * Math.PI / 180;
     const width = container.clientWidth, height = container.clientHeight;
-    const pixelsPerMetre = Math.min(
-      width * .75 / (Math.SQRT2 * scene.side),
-      height * .6 / ((Math.SQRT2 * Math.cos(pitch) + Math.sin(pitch)) * scene.side));
+    const fits = (zoom) => [0, 15, 30, 45, 60, 75].every((bearing) => {
+      const e = extent(zoom, bearing, width, height);
+      return e.width <= width * .9 && e.bottom - e.top <= height * .85;
+    });
+    let low = -2, high = 20;
+    for (let i = 0; i < 30; i++) {
+      const mid = (low + high) / 2;
+      if (fits(mid)) low = mid; else high = mid;
+    }
+    const e = extent(low, 0, width, height);
     map.jumpTo({
       center: scene.centre,
-      zoom: Math.max(0, Math.log2(pixelsPerMetre * 2 * Math.PI * EARTH / 512)),
+      zoom: low,
       pitch: PITCH,
-      padding: { top: scene.side * pixelsPerMetre * Math.sin(pitch), bottom: 0, left: 0, right: 0 },
+      padding: { top: Math.max(0, height - e.top - e.bottom), bottom: 0, left: 0, right: 0 },
     });
   }
 
@@ -122,18 +151,19 @@
       const a = line[i - 1], b = line[i];
       if (s <= b.t) {
         const k = b.t === a.t ? 1 : (s - a.t) / (b.t - a.t);
-        return [a.lon + (b.lon - a.lon) * k, a.lat + (b.lat - a.lat) * k, s * scene.height];
+        const lat = a.lat + (b.lat - a.lat) * k;
+        return [a.lon + (b.lon - a.lon) * k, lat, altitude(s, lat)];
       }
     }
     const last = line[line.length - 1];
-    return [last.lon, last.lat, s * scene.height];
+    return [last.lon, last.lat, altitude(s, last.lat)];
   }
 
   // s is how far the present has swept up the cube, 0 (bottom) to 1 (top, today).
   function layers(s) {
-    const { corners, height, lines } = scene;
-    const at = (p) => [p.lon, p.lat, p.t * height];
-    const square = (z) => [...corners, corners[0]].map(([lon, lat]) => [lon, lat, z]);
+    const { corners, lines } = scene;
+    const at = (p) => [p.lon, p.lat, altitude(p.t, p.lat)];
+    const square = (t) => [...corners, corners[0]].map(([lon, lat]) => [lon, lat, altitude(t, lat)]);
     const color = (index, alpha) => [...tokens.lines[index % tokens.lines.length], alpha];
     // billboard: face the camera, so vertical stretches (staying in one place) stay visible.
     const pixels = { widthUnits: 'pixels', capRounded: true, jointRounded: true, billboard: true };
@@ -144,7 +174,7 @@
     }).filter(Boolean);
     return [
       new deck.PathLayer({
-        id: 'cube', data: [square(0), square(height), ...corners.map(([lon, lat]) => [[lon, lat, 0], [lon, lat, height]])],
+        id: 'cube', data: [square(0), square(1), ...corners.map(([lon, lat]) => [[lon, lat, 0], [lon, lat, altitude(1, lat)]])],
         getPath: (d) => d, getColor: [...tokens.edge, 90], getWidth: 1, ...pixels, updateTriggers: triggers,
       }),
       new deck.PathLayer({
@@ -156,11 +186,11 @@
         getColor: (_, { index }) => color(index, 70), getWidth: 2, ...pixels, updateTriggers: triggers,
       }),
       new deck.SolidPolygonLayer({
-        id: 'now-plane', data: [square(s * height)], getPolygon: (d) => d, _full3d: true,
+        id: 'now-plane', data: [square(s)], getPolygon: (d) => d, _full3d: true,
         getFillColor: [...tokens.plane, 26], updateTriggers: triggers,
       }),
       new deck.PathLayer({
-        id: 'now-edge', data: [square(s * height)], getPath: (d) => d,
+        id: 'now-edge', data: [square(s)], getPath: (d) => d,
         getColor: [...tokens.plane, 150], getWidth: 1, ...pixels, updateTriggers: triggers,
       }),
       new deck.PathLayer({

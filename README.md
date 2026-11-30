@@ -41,8 +41,15 @@ when something changes.
     every 14 s and the view rotates slowly. Rotation pauses for 8 s after the visitor drags,
     zooms or uses the keyboard. With `prefers-reduced-motion` there's no rotation and the plane
     stays at today.
-  - **Camera:** pitched 55°, zoomed so the cube fits at any bearing, and lifted so the cube's
-    middle (not its floor) is centred.
+  - **Camera:** pitched 55°. The zoom is the largest at which the cube's 8 corners, projected
+    with deck.gl's viewport maths, fit the screen at every bearing; the camera is then lifted so
+    the cube's middle (not its floor) is centred. Perspective makes a tall cube's top loom, so a
+    formula from the floor size alone doesn't work.
+  - **World-sized cubes:** MapLibre normally won't zoom out past one world height (worse when
+    pitched), so `map.js` overrides that limit with `transformConstrain` (zoom −2 to 22) and draws
+    a single world copy. Altitudes are scaled by `cos(latitude)` per point, because deck.gl's
+    metres grow by 1/cos(latitude) in Mercator, and an unscaled cube spanning 60°S–70°N leans
+    into a tower.
 - **Map stack**, decided with the owner:
   - [MapLibre GL JS](https://maplibre.org/) 5 (open source) with OpenStreetMap-based vector tiles
     from [OpenFreeMap](https://openfreemap.org/) (free, no key; attribution required and shown).
