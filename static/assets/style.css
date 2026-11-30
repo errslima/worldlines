@@ -28,6 +28,7 @@
   --map-border: #b9b3a8;
   --map-label: #6b6b70;
   --map-building: #e4e0d6;
+  --map-plane-border: #8fc1e6;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -57,6 +58,7 @@
     --map-border: #3d4350;
     --map-label: #8c8c95;
     --map-building: #1f232d;
+    --map-plane-border: #c3dcf2;
   }
 }
 * { box-sizing: border-box; }
@@ -109,8 +111,6 @@ code, .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .stage canvas:active, .preview-stage canvas:active { cursor: grabbing; }
 #map { position: absolute; inset: 0; background: var(--map-land); }
 #map .maplibregl-canvas { cursor: grab; }
-/* Hidden top-down map that map.js renders the now-plane's image with. */
-.map-snapshot { position: fixed; left: -10000px; top: 0; width: 1024px; height: 1024px; pointer-events: none; }
 #map .maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--bg) 85%, transparent); color: var(--muted); }
 #map .maplibregl-ctrl-attrib a { color: inherit; }
 @media (prefers-color-scheme: dark) {

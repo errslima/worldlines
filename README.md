@@ -36,17 +36,17 @@ when something changes.
     (at least 2.5 km). Time runs upward as altitude, from the earliest birth (bottom) to today
     (top), and the cube is as tall as it is wide. **The cube's edges are not drawn**: only the
     moving plane shows its extent.
-  - **Lines:** each worldline follows the Path rules below. A faint footprint lies on the map,
-    the future is faint and the past solid, and a marker shows where the person is at the
+  - **Lines:** each worldline follows the Path rules below (no footprint on the ground map). The
+    future is faint and the past solid, and a marker shows where the person is at the
     sweeping "now".
-  - **The "now" plane is a see-through map:** it carries a copy of the floor's map (80%
-    opacity, labels left out because they only shimmer when shrunk), so every place on the plane
-    sits right above the same place on the ground. A worldline's marker on the plane therefore
-    shows where that person was at that moment. A hidden MapLibre map renders the floor square
-    from straight above into a 1024 px image (re-rendered when the colour scheme changes), and
-    deck.gl's `BitmapLayer` draws it on the plane. The plane doesn't write depth, so lines below
-    it stay visible through it. The draw order is: footprints and past lines, the plane, then
-    the future lines and markers above it.
+  - **The "now" plane is transparent except for the country borders,** drawn as light lines
+    (`--map-plane-border`) at the plane's height, so each border on the plane sits right above
+    the same border on the ground. A worldline's marker on the plane shows where that person was
+    at that moment. The border geometry comes from the base map's loaded tiles
+    (`querySourceFeatures`), clipped to the floor square and reloaded as tiles arrive. The draw
+    order is: past lines, the plane's borders and outline, then the future lines and markers.
+    (A rendered map image on the plane was tried first: thin borders on a transparent texture
+    came out dark grey, from alpha filtering, so lines replaced it.)
   - **Animation:** like the placeholder, the "now" plane sweeps from bottom to top
     every 14 s and the view rotates slowly. Rotation pauses for 8 s after the visitor drags,
     zooms or uses the keyboard. With `prefers-reduced-motion` there's no rotation and the plane
