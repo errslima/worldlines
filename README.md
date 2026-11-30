@@ -34,11 +34,20 @@ when something changes.
   Europe and the Atlantic.
   - **The cube:** the map is the cube's floor, a square around all places with a 25% margin
     (at least 2.5 km). Time runs upward as altitude, from the earliest birth (bottom) to today
-    (top), and the cube is as tall as it is wide.
+    (top), and the cube is as tall as it is wide. **The cube's edges are not drawn**: only the
+    moving plane shows its extent.
   - **Lines:** each worldline follows the Path rules below. A faint footprint lies on the map,
     the future is faint and the past solid, and a marker shows where the person is at the
     sweeping "now".
-  - **Animation:** like the placeholder, a translucent "now" plane sweeps from bottom to top
+  - **The "now" plane is a see-through map:** it carries a copy of the floor's map (80%
+    opacity, labels left out because they only shimmer when shrunk), so every place on the plane
+    sits right above the same place on the ground. A worldline's marker on the plane therefore
+    shows where that person was at that moment. A hidden MapLibre map renders the floor square
+    from straight above into a 1024 px image (re-rendered when the colour scheme changes), and
+    deck.gl's `BitmapLayer` draws it on the plane. The plane doesn't write depth, so lines below
+    it stay visible through it. The draw order is: footprints and past lines, the plane, then
+    the future lines and markers above it.
+  - **Animation:** like the placeholder, the "now" plane sweeps from bottom to top
     every 14 s and the view rotates slowly. Rotation pauses for 8 s after the visitor drags,
     zooms or uses the keyboard. With `prefers-reduced-motion` there's no rotation and the plane
     stays at today.
@@ -61,7 +70,7 @@ when something changes.
 - **The map style is ours and customisable:** `mapStyle()` in `map.js` builds it from the
   `--map-*` colour tokens in `style.css` (land, water, green, road, border, label, building),
   with light and dark sets. Worldline colours are `--line-1` … `--line-6`, and the cube and plane
-  use `--edge` and `--plane`. To restyle, change the tokens; to show more or less map detail,
+  the plane's outline uses `--plane`. To restyle, change the tokens; to show more or less map detail,
   edit the layer list in `mapStyle()`.
 
 ### Add page (`/add/`)

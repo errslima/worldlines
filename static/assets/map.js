@@ -1,7 +1,8 @@
-// Front page: approved worldlines over a world map, drawn as a slowly rotating space-time cube.
-// The map (MapLibre with OpenFreeMap vector tiles) is the cube's floor and time runs upward as
-// altitude (deck.gl). The view fits all worldlines. As on the add-page preview, a plane sweeps
-// up through time: the past is solid, the future faint, and markers show where everyone is.
+// Front page: approved worldlines over a world map in a slowly rotating space-time cube.
+// The map (MapLibre with OpenFreeMap vector tiles) is the floor and time runs upward as
+// altitude (deck.gl). The view fits all worldlines. The cube itself isn't drawn: only a
+// see-through copy of the map sweeps up through time as the "now" plane. The past is solid,
+// the future faint, and markers on the plane show where everyone is.
 (() => {
   const TILES = 'https://tiles.openfreemap.org/planet';
   const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
@@ -10,6 +11,7 @@
   const PITCH = 55;
   const CYCLE_MS = 14000;
   const IDLE_MS = 8000;
+  const PLANE_OPACITY = .8;
   const EARTH = 6378137;
   // Shown until worldlines load, or if there are none: Europe and the Atlantic.
   const DEFAULT_AREA = [[-30, 20], [40, 65]];
@@ -28,14 +30,14 @@
         land: v('--map-land'), water: v('--map-water'), green: v('--map-green'), road: v('--map-road'),
         border: v('--map-border'), label: v('--map-label'), building: v('--map-building'),
       },
-      edge: rgb(v('--edge')),
       plane: rgb(v('--plane')),
       lines: [1, 2, 3, 4, 5, 6].map((n) => rgb(v(`--line-${n}`))),
     };
   }
 
-  // The base map, styled entirely from the --map-* tokens in style.css.
-  function mapStyle(c) {
+  // The base map, styled entirely from the --map-* tokens in style.css. The now-plane's copy
+  // leaves out labels, which only shimmer once the image is shrunk onto the plane.
+  function mapStyle(c, { labels = true } = {}) {
     const source = { source: 'omt' };
     const name = ['coalesce', ['get', 'name:en'], ['get', 'name']];
     const classIn = (...classes) => ['in', ['get', 'class'], ['literal', classes]];
@@ -58,7 +60,7 @@
         { id: 'borders', type: 'line', ...source, 'source-layer': 'boundary', filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]], paint: { 'line-color': c.border, 'line-width': 1 } },
         { id: 'cities', type: 'symbol', ...source, 'source-layer': 'place', minzoom: 4, filter: classIn('city', 'town'), layout: label(12), paint: labelPaint },
         { id: 'countries', type: 'symbol', ...source, 'source-layer': 'place', maxzoom: 7, filter: classIn('country'), layout: { ...label(11), 'text-transform': 'uppercase', 'text-letter-spacing': .1 }, paint: labelPaint },
-      ],
+      ].filter((layer) => labels || layer.type !== 'symbol'),
     };
   }
 
@@ -90,6 +92,13 @@
   let scene = buildScene([]);
   let theme = 0;
 
+  // MapLibre normally won't zoom out past the world filling the screen vertically (worse when
+  // pitched), which leaves a world-sized cube too big to fit. Only keep the centre on the map.
+  const looseConstrain = (center, zoom) => ({
+    center: new maplibregl.LngLat(Math.max(-180, Math.min(180, center.lng)), Math.max(-80, Math.min(80, center.lat))),
+    zoom: Math.max(-2, Math.min(22, zoom)),
+  });
+
   maplibregl.setWorkerUrl(new URL('assets/vendor/maplibre-gl-csp-worker.js', location.href).href);
   const map = new maplibregl.Map({
     container,
@@ -100,18 +109,48 @@
     // single world so deck.gl doesn't repeat the cube on every copy.
     minZoom: -2,
     renderWorldCopies: false,
-    // MapLibre normally won't zoom out past the world filling the screen vertically (worse when
-    // pitched), which leaves a world-sized cube too big to fit. Only keep the centre on the map.
-    transformConstrain: (center, zoom) => ({
-      center: new maplibregl.LngLat(Math.max(-180, Math.min(180, center.lng)), Math.max(-80, Math.min(80, center.lat))),
-      zoom: Math.max(-2, Math.min(22, zoom)),
-    }),
+    transformConstrain: looseConstrain,
     pitch: PITCH,
     maxPitch: 70,
     attributionControl: { compact: true },
   });
   const overlay = new deck.MapboxOverlay({ interleaved: false, layers: [] });
   map.addControl(overlay);
+
+  // The now-plane carries a see-through copy of the map: a hidden map renders the floor square
+  // from straight above into an image, which deck.gl draws on the plane as it rises, so every
+  // place on the plane sits right above the same place on the ground.
+  const SNAPSHOT_PX = 1024;
+  const snapshotContainer = document.createElement('div');
+  snapshotContainer.className = 'map-snapshot';
+  snapshotContainer.setAttribute('aria-hidden', 'true');
+  document.body.append(snapshotContainer);
+  const snapshotMap = new maplibregl.Map({
+    container: snapshotContainer,
+    style: mapStyle(tokens.map, { labels: false }),
+    interactive: false,
+    attributionControl: false,
+    pixelRatio: 1,
+    fadeDuration: 0,
+    minZoom: -2,
+    renderWorldCopies: false,
+    transformConstrain: looseConstrain,
+    canvasContextAttributes: { preserveDrawingBuffer: true },
+  });
+  let planeImage = null;
+
+  function snapshot() {
+    snapshotMap.jumpTo({
+      center: scene.centre,
+      zoom: Math.log2(SNAPSHOT_PX / scene.side * 2 * Math.PI * EARTH / 512),
+      pitch: 0,
+      bearing: 0,
+    });
+    snapshotMap.once('idle', async () => {
+      planeImage = await createImageBitmap(snapshotMap.getCanvas());
+    });
+    snapshotMap.triggerRepaint();
+  }
 
   // The cube's screen extent at a zoom and bearing, measured with deck.gl's projection
   // (perspective makes a tall cube's top loom large, so it can't be computed from the floor).
@@ -172,30 +211,35 @@
       const marker = position(line, s);
       return marker && { index, marker, path: [...line.filter((p) => p.t < s).map(at), marker] };
     }).filter(Boolean);
+    // Drawn in order: what lies below the plane, the see-through plane, then what lies above it.
     return [
-      new deck.PathLayer({
-        id: 'cube', data: [square(0), square(1), ...corners.map(([lon, lat]) => [[lon, lat, 0], [lon, lat, altitude(1, lat)]])],
-        getPath: (d) => d, getColor: [...tokens.edge, 90], getWidth: 1, ...pixels, updateTriggers: triggers,
-      }),
       new deck.PathLayer({
         id: 'footprints', data: lines, getPath: (line) => line.map((p) => [p.lon, p.lat, 0]),
         getColor: (_, { index }) => color(index, 110), getWidth: 1.5, ...pixels, updateTriggers: triggers,
       }),
       new deck.PathLayer({
-        id: 'future', data: lines, getPath: (line) => line.map(at),
-        getColor: (_, { index }) => color(index, 70), getWidth: 2, ...pixels, updateTriggers: triggers,
+        id: 'past', data: past, getPath: (d) => d.path,
+        getColor: (d) => color(d.index, 255), getWidth: 3, ...pixels, updateTriggers: triggers,
       }),
-      new deck.SolidPolygonLayer({
-        id: 'now-plane', data: [square(s)], getPolygon: (d) => d, _full3d: true,
-        getFillColor: [...tokens.plane, 26], updateTriggers: triggers,
-      }),
+      planeImage
+        ? new deck.BitmapLayer({
+          id: 'now-map', image: planeImage, opacity: PLANE_OPACITY,
+          textureParameters: { minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear' },
+          // Corners SW, NW, NE, SE; the plane doesn't hide the lines behind it.
+          bounds: [corners[0], corners[3], corners[2], corners[1]].map(([lon, lat]) => [lon, lat, altitude(s, lat)]),
+          parameters: { depthWriteEnabled: false },
+        })
+        : new deck.SolidPolygonLayer({
+          id: 'now-plane', data: [square(s)], getPolygon: (d) => d, _full3d: true,
+          getFillColor: [...tokens.plane, 26], updateTriggers: triggers,
+        }),
       new deck.PathLayer({
         id: 'now-edge', data: [square(s)], getPath: (d) => d,
         getColor: [...tokens.plane, 150], getWidth: 1, ...pixels, updateTriggers: triggers,
       }),
       new deck.PathLayer({
-        id: 'past', data: past, getPath: (d) => d.path,
-        getColor: (d) => color(d.index, 255), getWidth: 3, ...pixels, updateTriggers: triggers,
+        id: 'future', data: lines, getPath: (line) => line.map(at),
+        getColor: (_, { index }) => color(index, 70), getWidth: 2, ...pixels, updateTriggers: triggers,
       }),
       new deck.ScatterplotLayer({
         id: 'halos', data: past, getPosition: (d) => d.marker, radiusUnits: 'pixels', getRadius: 9,
@@ -230,6 +274,8 @@
     tokens = readTokens();
     theme += 1;
     map.setStyle(mapStyle(tokens.map));
+    snapshotMap.setStyle(mapStyle(tokens.map, { labels: false }));
+    snapshot();
   });
   map.on('resize', fit);
 
@@ -240,6 +286,7 @@
       scene = buildScene(worldlines);
       container.dataset.worldlines = String(scene.lines.length);
       fit();
+      snapshot();
       requestAnimationFrame(frame);
     });
 })();
