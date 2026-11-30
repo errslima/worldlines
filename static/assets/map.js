@@ -30,6 +30,8 @@
         border: v('--map-border'), label: v('--map-label'), building: v('--map-building'),
       },
       planeBorder: rgb(v('--map-plane-border')),
+      ink: rgb(v('--ink')),
+      bg: rgb(v('--bg')),
       plane: rgb(v('--plane')),
       lines: [1, 2, 3, 4, 5, 6].map((n) => rgb(v(`--line-${n}`))),
     };
@@ -79,7 +81,7 @@
     const now = WorldlinePath.now();
     const t0 = Math.min(now - 1, ...paths.map((path) => path[0][0]));
     const lines = paths.map((path) => path.map(([t, place]) => ({ t: (t - t0) / (now - t0), lon: place.lon, lat: place.lat })));
-    return { centre: toLngLat(centre), side, corners, lines };
+    return { centre: toLngLat(centre), side, corners, lines, t0, now };
   }
 
   // Altitude at time t (0 bottom, 1 top) above a point. deck.gl altitudes are real metres, which
@@ -116,9 +118,10 @@
   const overlay = new deck.MapboxOverlay({ interleaved: false, layers: [] });
   map.addControl(overlay);
 
-  // The now-plane is transparent apart from the country borders, drawn as lines at the plane's
-  // height in --map-plane-border, so every border on the plane sits right above the same border
-  // on the ground. Their geometry comes from the base map's loaded tiles, clipped to the floor.
+  // The now-plane is transparent apart from country borders and coastlines, drawn as lines at the
+  // plane's height in --map-plane-border at half the worldlines' opacity, so every border on the
+  // plane sits right above the same border on the ground. Their geometry comes from the base
+  // map's loaded tiles, clipped to the floor.
   const BORDER_FILTER = ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1]];
   let planeBorders = [];
   let bordersTimer = 0;
@@ -159,12 +162,35 @@
     return runs;
   }
 
+  const OCEAN_FILTER = ['==', ['get', 'class'], 'ocean'];
+
+  // A tile's longitude/latitude box: west, south, east, north.
+  function tileBox(z, x, y) {
+    const n = 2 ** z;
+    const lon = (i) => i / n * 360 - 180;
+    const lat = (j) => 360 / Math.PI * Math.atan(Math.exp((1 - 2 * j / n) * Math.PI)) - 90;
+    return [lon(x), lat(y + 1), lon(x + 1), lat(y)];
+  }
+
+  // Country borders and coastlines (the outlines of the ocean) inside the floor square.
   function loadBorders() {
     const [[west, south], , [east, north]] = scene.corners;
-    planeBorders = map.querySourceFeatures('omt', { sourceLayer: 'boundary', filter: BORDER_FILTER })
-      .flatMap(({ geometry }) => (geometry.type === 'LineString' ? [geometry.coordinates]
-        : geometry.type === 'MultiLineString' ? geometry.coordinates : []))
-      .flatMap((line) => clip(line, west, south, east, north));
+    const lines = (sourceLayer, filter, toLines) => map.querySourceFeatures('omt', { sourceLayer, filter })
+      .flatMap((feature) => {
+        // Tiles overlap a little, so keep each piece's lines inside its own tile (MapLibre keeps
+        // the tile in _z/_x/_y). For the ocean this also drops the edges where tiles cut it up,
+        // leaving only the coast.
+        const [w, s, e, n] = tileBox(feature._z, feature._x, feature._y);
+        const box = [Math.max(w, west), Math.max(s, south), Math.min(e, east), Math.min(n, north)];
+        if (box[0] >= box[2] || box[1] >= box[3]) return [];
+        return toLines(feature.geometry).flatMap((line) => clip(line, ...box));
+      });
+    planeBorders = [
+      ...lines('boundary', BORDER_FILTER, (g) => (g.type === 'LineString' ? [g.coordinates]
+        : g.type === 'MultiLineString' ? g.coordinates : [])),
+      ...lines('water', OCEAN_FILTER, (g) => (g.type === 'Polygon' ? g.coordinates
+        : g.type === 'MultiPolygon' ? g.coordinates.flat() : [])),
+    ];
   }
 
   // Tiles keep arriving as the view settles and rotates; collect borders shortly after each batch.
@@ -241,7 +267,7 @@
       new deck.PathLayer({
         id: 'now-borders', data: planeBorders,
         getPath: (line) => line.map(([lon, lat]) => [lon, lat, altitude(s, lat)]),
-        getColor: [...tokens.planeBorder, 230], getWidth: 1.2, ...pixels,
+        getColor: [...tokens.planeBorder, 128], getWidth: 1.2, ...pixels,
         updateTriggers: { getPath: s, getColor: theme },
       }),
       new deck.PathLayer({
@@ -251,6 +277,15 @@
       new deck.PathLayer({
         id: 'future', data: lines, getPath: (line) => line.map(at),
         getColor: (_, { index }) => color(index, 70), getWidth: 2, ...pixels, updateTriggers: triggers,
+      }),
+      // The year the plane is at, riding along at its south-west corner.
+      new deck.TextLayer({
+        id: 'now-year', data: [{ position: square(s)[0], text: String(Math.floor(scene.t0 + s * (scene.now - scene.t0))) }],
+        getPosition: (d) => d.position, getText: (d) => d.text,
+        getSize: 13, sizeUnits: 'pixels', getTextAnchor: 'end', getAlignmentBaseline: 'center', getPixelOffset: [-10, 0],
+        fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif', fontWeight: 600, characterSet: '0123456789',
+        fontSettings: { sdf: true }, outlineWidth: 3, outlineColor: [...tokens.bg, 230],
+        getColor: [...tokens.ink, 230], updateTriggers: { getColor: theme },
       }),
       new deck.ScatterplotLayer({
         id: 'halos', data: past, getPosition: (d) => d.marker, radiusUnits: 'pixels', getRadius: 9,

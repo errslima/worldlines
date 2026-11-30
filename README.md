@@ -39,14 +39,21 @@ when something changes.
   - **Lines:** each worldline follows the Path rules below (no footprint on the ground map). The
     future is faint and the past solid, and a marker shows where the person is at the
     sweeping "now".
-  - **The "now" plane is transparent except for the country borders,** drawn as light lines
-    (`--map-plane-border`) at the plane's height, so each border on the plane sits right above
-    the same border on the ground. A worldline's marker on the plane shows where that person was
-    at that moment. The border geometry comes from the base map's loaded tiles
-    (`querySourceFeatures`), clipped to the floor square and reloaded as tiles arrive. The draw
-    order is: past lines, the plane's borders and outline, then the future lines and markers.
-    (A rendered map image on the plane was tried first: thin borders on a transparent texture
-    came out dark grey, from alpha filtering, so lines replaced it.)
+  - **The "now" plane is transparent except for country borders and coastlines,** drawn as
+    light lines (`--map-plane-border`) at **half the worldlines' opacity**, at the plane's height,
+    so each border on the plane sits right above the same border on the ground. A worldline's
+    marker on the plane shows where that person was at that moment.
+    - The geometry comes from the base map's loaded tiles (`querySourceFeatures`): `boundary`
+      (country level, not maritime) and the outlines of `water` polygons of class `ocean`.
+    - Each piece is clipped to its own tile (MapLibre's internal `_z/_x/_y` on query results)
+      and to the floor square. This removes overlaps between tiles and the straight lines where
+      tiles cut the ocean apart. It's reloaded as tiles arrive.
+    - The draw order is: past lines, the plane's lines and outline, then the future lines and
+      markers.
+    - A rendered map image on the plane was tried first: thin lines on a transparent texture
+      came out dark grey, from alpha filtering, so real lines replaced it.
+  - **Year label:** the year the plane represents (from the earliest birth up to this year)
+    rides along at the plane's south-west corner.
   - **Animation:** like the placeholder, the "now" plane sweeps from bottom to top
     every 14 s and the view rotates slowly. Rotation pauses for 8 s after the visitor drags,
     zooms or uses the keyboard. With `prefers-reduced-motion` there's no rotation and the plane
