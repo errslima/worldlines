@@ -1,0 +1,30 @@
+[Unit]
+Description=The worldlines project (https://1f517.com/worldlines/)
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/srv/worldlines
+ExecStart=/srv/worldlines/.venv/bin/python /srv/worldlines/server.py
+StateDirectory=worldlines
+StateDirectoryMode=0700
+Environment=WORLDLINES_DB=/var/lib/worldlines/worldlines.sqlite3
+Environment=HOST=127.0.0.1
+Environment=PORT=8777
+Environment=WORLDLINES_TRUST_PROXY=1
+Environment=WORLDLINES_ORIGIN=https://1f517.com
+Environment=WORLDLINES_BASE_PATH=/worldlines
+Environment=PYTHONDONTWRITEBYTECODE=1
+# Holds WORLDLINES_ADMIN_PASSWORD_HASH; written by deploy/set-admin-password.sh.
+EnvironmentFile=-/etc/worldlines/worldlines.env
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

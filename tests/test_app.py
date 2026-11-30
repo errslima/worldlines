@@ -1,0 +1,142 @@
+import re
+
+import pytest
+
+from admin import password_hash
+from places import describe, to_places
+from server import create_app
+
+# Plain http so the test client sends back the (then non-Secure) admin cookie.
+ORIGIN = 'http://worldlines.test'
+PORTO = {'label': 'Porto, Portugal', 'lat': 41.1496, 'lon': -8.611, 'precision': 'city', 'osm': 'R3372453'}
+BERLIN = {'label': 'Oranienstraße 25, 10999 Berlin, Germany', 'lat': 52.5017, 'lon': 13.4189, 'precision': 'address', 'osm': 'N1'}
+WORLDLINE = {
+    'birth': {'date': '1988-04-12', 'place': PORTO},
+    'chapters': [
+        {'place': BERLIN, 'from': '2006', 'to': None},
+        {'place': PORTO, 'from': '1988-04-12', 'to': '2006'},
+    ],
+}
+
+
+class FakePlaces:
+    def __init__(self):
+        self.queries = []
+
+    async def search(self, query, language=None):
+        self.queries.append((query, language))
+        return [PORTO]
+
+    async def close(self):
+        pass
+
+
+@pytest.fixture
+def places():
+    return FakePlaces()
+
+
+@pytest.fixture
+async def client(aiohttp_client, monkeypatch, places):
+    monkeypatch.setenv('WORLDLINES_ORIGIN', ORIGIN)
+    monkeypatch.setenv('WORLDLINES_ADMIN_PASSWORD_HASH', password_hash('correct horse'))
+    return await aiohttp_client(create_app(':memory:', places))
+
+
+def post(client, path, data):
+    return client.post(path, json=data, headers={'Origin': ORIGIN})
+
+
+async def login(client):
+    response = await post(client, '/admin/api/login', {'password': 'correct horse'})
+    assert response.status == 200
+
+
+async def test_pages_and_relative_redirects(client):
+    for path in ('/', '/add/', '/admin/'):
+        response = await client.get(path)
+        assert response.status == 200
+        assert "script-src 'self'" in response.headers['Content-Security-Policy']
+    for path, location in (('/add', 'add/'), ('/admin', 'admin/')):
+        response = await client.get(path, allow_redirects=False)
+        assert response.status == 308 and response.headers['Location'] == location
+    assert (await client.get('/assets/add.js')).status == 200
+
+
+async def test_submit_review_and_publish(client):
+    response = await post(client, '/api/worldlines', WORLDLINE)
+    assert response.status == 201
+    created = await response.json()
+    assert re.fullmatch(r'[0-9a-hjkmnp-tv-z]{10}', created['id'])
+    assert re.fullmatch(r'wl(-[0-9a-hjkmnp-tv-z]{4}){5}', created['claim_code'])
+    assert await (await client.get('/api/worldlines')).json() == []
+
+    await login(client)
+    queue = await (await client.get('/admin/api/worldlines?status=pending')).json()
+    assert queue['counts'] == {'pending': 1, 'approved': 0, 'rejected': 0}
+    [item] = queue['items']
+    assert 'claim_hash' not in item and created['claim_code'] not in str(item)
+    assert [c['from'] for c in item['chapters']] == ['1988-04-12', '2006']
+
+    response = await post(client, f"/admin/api/worldlines/{created['id']}", {'status': 'approved'})
+    assert response.status == 200
+    [public] = await (await client.get('/api/worldlines')).json()
+    assert public['id'] == created['id'] and public['chapters'][1]['to'] is None
+
+
+@pytest.mark.parametrize('change, message', [
+    (lambda w: w['birth'].update(date='2999'), 'future'),
+    (lambda w: w['birth'].update(date='1988-02-30'), 'not a real date'),
+    (lambda w: w['birth'].update(place={'label': 'Porto'}), 'coordinates'),
+    (lambda w: w['chapters'][0]['place'].update(precision='country'), 'address or a city'),
+    (lambda w: w['chapters'][0].update(to='2001'), 'ends before it starts'),
+    (lambda w: w['chapters'][1].update(**{'from': '1970'}), 'before your birth'),
+    (lambda w: w.update(chapters=[]), 'at least one place'),
+])
+async def test_rejects_invalid_worldlines(client, change, message):
+    worldline = {'birth': dict(WORLDLINE['birth']), 'chapters': [
+        {**chapter, 'place': dict(chapter['place'])} for chapter in WORLDLINE['chapters']]}
+    change(worldline)
+    response = await post(client, '/api/worldlines', worldline)
+    assert response.status == 400
+    assert message in (await response.json())['error']
+
+
+async def test_submit_requires_origin_and_empty_honeypot(client):
+    response = await client.post('/api/worldlines', json=WORLDLINE, headers={'Origin': 'https://evil.test'})
+    assert response.status == 403
+    response = await post(client, '/api/worldlines', {**WORLDLINE, 'website': 'spam'})
+    assert response.status == 400
+
+
+async def test_submissions_are_rate_limited(client):
+    statuses = [(await post(client, '/api/worldlines', WORLDLINE)).status for _ in range(6)]
+    assert statuses == [201] * 5 + [429]
+
+
+async def test_admin_requires_login(client):
+    assert (await client.get('/admin/api/worldlines')).status == 401
+    response = await post(client, '/admin/api/login', {'password': 'wrong'})
+    assert response.status == 401
+    assert (await post(client, '/admin/api/worldlines/x', {'status': 'approved'})).status == 401
+
+
+async def test_place_search(client, places):
+    assert await (await client.get('/api/places?q=Po')).json() == []
+    assert await (await client.get('/api/places?q=Porto&lang=de')).json() == [PORTO]
+    assert places.queries == [('Porto', 'de')]
+
+
+def test_photon_results_become_labelled_places():
+    features = [
+        {'geometry': {'coordinates': [13.4189, 52.5017]},
+         'properties': {'type': 'house', 'street': 'Oranienstraße', 'housenumber': '25', 'postcode': '10999',
+                        'city': 'Berlin', 'state': 'Berlin', 'country': 'Germany', 'osm_type': 'N', 'osm_id': 1}},
+        {'geometry': {'coordinates': [-8.611, 41.1496]},
+         'properties': {'type': 'city', 'name': 'Porto', 'state': 'Porto', 'country': 'Portugal',
+                        'osm_type': 'R', 'osm_id': 3372453}},
+        {'geometry': {'coordinates': [10, 51]}, 'properties': {'type': 'country', 'name': 'Germany'}},
+    ]
+    assert to_places(features) == [BERLIN, {**PORTO, 'osm': 'R3372453'}]
+    assert describe({'type': 'city', 'name': 'Springfield', 'state': 'Illinois', 'country': 'United States'}) \
+        == 'Springfield, Illinois, United States'

@@ -1,0 +1,419 @@
+// Add-my-worldline form: birth, dated places with place search, live preview and submission.
+(() => {
+  const API = '../api/';
+  const today = new Date().toISOString().slice(0, 10);
+  const thisYear = +today.slice(0, 4);
+  const language = (navigator.language || 'en').slice(0, 2).toLowerCase();
+  let ids = 0;
+  const nextId = (prefix) => `${prefix}-${++ids}`;
+
+  function el(tag, attrs = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs)) {
+      if (value === false || value == null) continue;
+      if (name === 'class') node.className = value;
+      else if (name === 'text') node.textContent = value;
+      else node.setAttribute(name, value === true ? '' : value);
+    }
+    node.append(...children);
+    return node;
+  }
+
+  // Fractional years. A bare year spans the whole year: `bound` picks its 'start', 'end'
+  // or 'mid'. Validation compares start with end, like the server; the preview uses mid.
+  function years(value, bound = 'mid') {
+    if (value === null) return nowYears;
+    if (/^\d{4}$/.test(value)) {
+      const year = +value;
+      return year >= 1880 && year <= thisYear ? year + { start: 0, mid: .5, end: 1 }[bound] : null;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      const day = Date.parse(value + 'T00:00:00Z');
+      if (Number.isNaN(day)) return null;
+      const year = new Date(day).getUTCFullYear();
+      return year + (day - Date.UTC(year, 0, 1)) / (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1));
+    }
+    return null;
+  }
+  const nowYears = years(today);
+
+  const validDate = (value) => value === null
+    || (/^\d{4}$/.test(value) && +value >= 1880 && +value <= thisYear)
+    || (/^\d{4}-\d{2}-\d{2}$/.test(value) && value >= '1880-01-01' && value <= today && years(value) !== null);
+
+  // A year, or an exact date after "Exact date" is pressed; optionally "Until now" (value null).
+  function dateField(labelText, { allowNow = false, onChange }) {
+    const yearId = nextId('year'), exactId = nextId('exact');
+    const label = el('label', { for: yearId, text: labelText });
+    const year = el('input', { id: yearId, type: 'text', inputmode: 'numeric', maxlength: '4', placeholder: 'Year', autocomplete: 'off', class: 'year' });
+    const exact = el('input', { id: exactId, type: 'date', min: '1880-01-01', max: today, hidden: true, class: 'exact' });
+    const toggle = el('button', { type: 'button', class: 'link', text: 'Exact date' });
+    const field = el('div', { class: 'field date-field' }, label, el('div', { class: 'date' }, year, exact, toggle));
+    let now = null, isExact = false;
+    if (allowNow) {
+      now = el('input', { type: 'checkbox' });
+      field.append(el('label', { class: 'check' }, now, 'Until now'));
+      now.addEventListener('change', () => {
+        year.disabled = exact.disabled = toggle.disabled = now.checked;
+        onChange();
+      });
+    }
+
+    function setExact(on) {
+      isExact = on;
+      year.hidden = on;
+      exact.hidden = !on;
+      label.htmlFor = on ? exactId : yearId;
+      toggle.textContent = on ? 'Year only' : 'Exact date';
+    }
+
+    toggle.addEventListener('click', () => {
+      setExact(!isExact);
+      if (!isExact && exact.value) year.value = exact.value.slice(0, 4);
+      (isExact ? exact : year).focus();
+      onChange();
+    });
+    year.addEventListener('input', () => {
+      year.value = year.value.replace(/\D/g, '');
+      onChange();
+    });
+    exact.addEventListener('input', () => onChange());
+
+    return {
+      element: field,
+      value: () => (now?.checked ? null : isExact ? exact.value : year.value.trim()),
+      set(value) {
+        if (value && value.length === 10) {
+          setExact(true);
+          exact.value = value;
+        } else {
+          setExact(false);
+          year.value = value || '';
+        }
+      },
+      focus: () => (isExact ? exact : year).focus(),
+      invalid(on) {
+        for (const input of [year, exact]) input.setAttribute('aria-invalid', String(on));
+      },
+    };
+  }
+
+  // Type-ahead search over real addresses and cities; only a chosen suggestion counts.
+  function placeField(labelText, { onChange }) {
+    const id = nextId('place'), listId = id + '-list';
+    const input = el('input', {
+      id, type: 'text', role: 'combobox', autocomplete: 'off', spellcheck: 'false',
+      'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': listId,
+      placeholder: 'Start typing an address or city',
+    });
+    const badge = el('span', { class: 'tag badge', hidden: true });
+    const list = el('ul', { id: listId, role: 'listbox', class: 'suggestions', hidden: true });
+    const field = el('div', { class: 'field' }, el('label', { for: id, text: labelText }), el('div', { class: 'place' }, input, badge, list));
+    let selected = null, results = [], active = -1, timer = 0, controller = null;
+
+    function close() {
+      list.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+      active = -1;
+    }
+
+    function message(text) {
+      list.replaceChildren(el('li', { class: 'message', text }));
+      list.hidden = false;
+    }
+
+    function show() {
+      if (!results.length) return message('No matching address or city found.');
+      list.replaceChildren(...results.map((place, i) => {
+        const option = el('li', { id: `${listId}-${i}`, role: 'option', 'aria-selected': 'false' },
+          el('span', { text: place.label }), el('span', { class: 'tag', text: place.precision }));
+        option.addEventListener('mousedown', (event) => {
+          event.preventDefault();
+          choose(i);
+        });
+        return option;
+      }));
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+    }
+
+    function highlight(i) {
+      active = i;
+      [...list.children].forEach((option, n) => option.setAttribute('aria-selected', String(n === i)));
+      input.setAttribute('aria-activedescendant', `${listId}-${i}`);
+      list.children[i].scrollIntoView({ block: 'nearest' });
+    }
+
+    function set(place) {
+      selected = place || null;
+      input.value = selected ? selected.label : '';
+      badge.textContent = selected ? selected.precision : '';
+      badge.hidden = !selected;
+      input.setAttribute('aria-invalid', 'false');
+    }
+
+    function choose(i) {
+      set(results[i]);
+      close();
+      onChange();
+    }
+
+    async function search(query) {
+      if (document.activeElement !== input) return;
+      controller?.abort();
+      controller = new AbortController();
+      message('Searching…');
+      try {
+        const response = await fetch(`${API}places?q=${encodeURIComponent(query)}&lang=${language}`, { signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Place search failed.');
+        if (document.activeElement !== input) return;
+        results = data;
+        show();
+      } catch (error) {
+        if (error.name !== 'AbortError') message(error instanceof TypeError ? 'Place search could not be reached.' : error.message);
+      }
+    }
+
+    input.addEventListener('input', () => {
+      selected = null;
+      badge.hidden = true;
+      results = [];
+      clearTimeout(timer);
+      const query = input.value.trim();
+      if (query.length < 3) {
+        controller?.abort();
+        close();
+      } else {
+        timer = setTimeout(() => search(query), 250);
+      }
+      onChange();
+    });
+    input.addEventListener('keydown', (event) => {
+      const open = !list.hidden && results.length;
+      if (event.key === 'ArrowDown' && open) {
+        event.preventDefault();
+        highlight((active + 1) % results.length);
+      } else if (event.key === 'ArrowUp' && open) {
+        event.preventDefault();
+        highlight((active - 1 + results.length) % results.length);
+      } else if (event.key === 'Enter' && (open || !selected)) {
+        // Never submit the form from an unconfirmed place.
+        event.preventDefault();
+        if (open && active >= 0) choose(active);
+      } else if (event.key === 'Escape') {
+        close();
+      }
+    });
+    input.addEventListener('blur', close);
+
+    return {
+      element: field,
+      value: () => selected,
+      set,
+      focus: () => input.focus(),
+      invalid: (on) => input.setAttribute('aria-invalid', String(on)),
+    };
+  }
+
+  const form = document.getElementById('worldline');
+  const formError = document.getElementById('form-error');
+  const submitButton = document.getElementById('submit');
+  const chapterList = document.getElementById('chapters');
+  const chapters = [];
+
+  const birthDate = dateField('Birth date', { onChange: birthChanged });
+  const birthPlace = placeField('Birth place', { onChange: birthChanged });
+  document.getElementById('birth').append(birthDate.element, birthPlace.element);
+
+  // Place 1 follows the birth fields until the visitor edits it.
+  function birthChanged() {
+    const first = chapters[0];
+    if (first && !first.touched) {
+      first.place.set(birthPlace.value());
+      first.from.set(birthDate.value() || '');
+    }
+    update();
+  }
+
+  function renumber() {
+    chapters.forEach((chapter, i) => {
+      chapter.title.textContent = `Place ${i + 1}`;
+      chapter.remove.hidden = chapters.length === 1;
+    });
+  }
+
+  function addChapter() {
+    const chapter = { touched: false };
+    const touched = () => {
+      chapter.touched = true;
+      update();
+    };
+    chapter.place = placeField('Address or city', { onChange: touched });
+    chapter.from = dateField('From', { onChange: touched });
+    chapter.to = dateField('Until', { allowNow: true, onChange: update });
+    chapter.title = el('h4');
+    chapter.remove = el('button', { type: 'button', class: 'link', text: 'Remove' });
+    chapter.element = el('li', { class: 'chapter' },
+      el('div', { class: 'chapter-head' }, chapter.title, chapter.remove),
+      chapter.place.element,
+      el('div', { class: 'dates' }, chapter.from.element, chapter.to.element));
+    chapter.remove.addEventListener('click', () => {
+      chapters.splice(chapters.indexOf(chapter), 1);
+      chapter.element.remove();
+      renumber();
+      update();
+    });
+    const previous = chapters[chapters.length - 1];
+    if (previous && previous.to.value()) chapter.from.set(previous.to.value());
+    chapters.push(chapter);
+    chapterList.append(chapter.element);
+    renumber();
+    return chapter;
+  }
+
+  document.getElementById('add-chapter').addEventListener('click', () => addChapter().place.focus());
+
+  const cube = WorldlineCube(document.getElementById('preview'));
+  const previewEmpty = document.getElementById('preview-empty');
+
+  // Fit the visitor's places into the cube floor and their life into its height.
+  function update() {
+    // Once the visitor has seen an error, keep the marks and message current as they fix things.
+    if (!formError.hidden) {
+      const problems = check();
+      showError(problems.length ? problems[0][1] : '');
+    }
+    const stops = [];
+    const born = years(birthDate.value());
+    if (birthPlace.value() && born !== null) stops.push([born, birthPlace.value()]);
+    for (const chapter of chapters) {
+      const place = chapter.place.value();
+      const from = years(chapter.from.value()), to = years(chapter.to.value());
+      if (place && from !== null && to !== null && to >= from) stops.push([from, place], [Math.min(to, nowYears), place]);
+    }
+    stops.sort((a, b) => a[0] - b[0]);
+    previewEmpty.hidden = stops.length > 0;
+    if (!stops.length) return cube.setLines([]);
+
+    const t0 = stops[0][0], t1 = Math.max(nowYears, stops[stops.length - 1][0]);
+    const lats = stops.map(([, place]) => place.lat);
+    const shrink = Math.cos(((Math.min(...lats) + Math.max(...lats)) / 2) * Math.PI / 180);
+    const xs = stops.map(([, place]) => place.lon * shrink);
+    const midX = (Math.min(...xs) + Math.max(...xs)) / 2, midY = (Math.min(...lats) + Math.max(...lats)) / 2;
+    const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...lats) - Math.min(...lats)) || 1;
+    const scale = 1.6 / span;
+    cube.setLines([stops.map(([t, place], i) =>
+      [(t - t0) / (t1 - t0 || 1), (xs[i] - midX) * scale, -(place.lat - midY) * scale])]);
+  }
+
+  function check() {
+    const problems = [];
+    const need = (ok, field, message) => {
+      field.invalid(!ok);
+      if (!ok) problems.push([field, message]);
+    };
+    need(birthDate.value() !== null && validDate(birthDate.value()), birthDate, 'Enter your birth year or birth date.');
+    need(!!birthPlace.value(), birthPlace, 'Choose your birth place from the suggestions.');
+    chapters.forEach((chapter, i) => {
+      const name = `Place ${i + 1}`;
+      need(!!chapter.place.value(), chapter.place, `${name}: choose an address or city from the suggestions.`);
+      need(validDate(chapter.from.value()), chapter.from, `${name}: enter when you moved there.`);
+      need(validDate(chapter.to.value()), chapter.to, `${name}: enter when you left, or tick "Until now".`);
+      const from = years(chapter.from.value(), 'start'), to = years(chapter.to.value(), 'end');
+      if (from !== null && to !== null && to < from) problems.push([chapter.to, `${name}: ends before it starts.`]);
+    });
+    return problems;
+  }
+
+  function showError(message) {
+    formError.textContent = message;
+    formError.hidden = !message;
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const problems = check();
+    if (problems.length) {
+      showError(problems[0][1]);
+      problems[0][0].focus();
+      return;
+    }
+    showError('');
+    submitButton.disabled = true;
+    submitButton.textContent = 'Adding…';
+    try {
+      const response = await fetch(`${API}worldlines`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          website: form.elements.website.value,
+          birth: { date: birthDate.value(), place: birthPlace.value() },
+          chapters: chapters.map((chapter) => ({ place: chapter.place.value(), from: chapter.from.value(), to: chapter.to.value() })),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+      showDone(data);
+    } catch (error) {
+      showError(error instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : error.message);
+    } finally {
+      submitButton.disabled = false;
+      submitButton.textContent = 'Add my worldline';
+    }
+  });
+
+  function showDone({ id, claim_code: code }) {
+    let saved = false;
+    const status = document.getElementById('saved-status');
+    const markSaved = (text) => {
+      saved = true;
+      status.textContent = text;
+    };
+    const text = [
+      'The worldlines project',
+      new URL('../', location.href).href,
+      '',
+      `Public ID: ${id}`,
+      `Secret claim code: ${code}`,
+      `Added: ${today}`,
+      '',
+      'Keep this code private. It is the only way to link this worldline to your identity later,',
+      'and it cannot be recovered if you lose it.',
+      '',
+    ].join('\n');
+
+    document.getElementById('add').hidden = true;
+    document.getElementById('done').hidden = false;
+    document.getElementById('public-id').textContent = id;
+    document.getElementById('claim-code').textContent = code;
+
+    document.getElementById('copy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(code);
+        markSaved('Copied to the clipboard.');
+      } catch {
+        getSelection().selectAllChildren(document.getElementById('claim-code'));
+        status.textContent = 'Copying failed. The code is selected: copy it with your keyboard.';
+      }
+    });
+    document.getElementById('download').addEventListener('click', () => {
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      const link = el('a', { href: url, download: `worldline-${id}.txt` });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      markSaved('Downloaded.');
+    });
+    window.addEventListener('beforeunload', (event) => {
+      if (!saved) event.preventDefault();
+    });
+    window.scrollTo(0, 0);
+    document.getElementById('done-title').focus();
+  }
+
+  addChapter();
+  update();
+})();

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Add your life history to the worldlines project, anonymously.">
+  <title>Add my worldline · The worldlines project</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 26V10l10-6 10 6v16l-10 4z' fill='none' stroke='%23e08a3c' stroke-width='2'/%3E%3Cpath d='M11 25c0-6 10-6 10-12s-4-6-4-8' fill='none' stroke='%234f9dde' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page">
+  <header class="bar">
+    <h1><a href="../">The worldlines project</a></h1>
+  </header>
+
+  <main class="add" id="add">
+    <form id="worldline" class="add-form" novalidate>
+      <h2 class="page-title">Add my worldline</h2>
+      <p class="lead">Your worldline is the path you have taken through space and time. Tell us where you were born and where you have lived since. You stay anonymous.</p>
+
+      <section class="step">
+        <h3>Where and when were you born?</h3>
+        <div class="fields" id="birth"></div>
+      </section>
+
+      <section class="step">
+        <h3>Where have you lived since?</h3>
+        <p class="hint">One entry per place, oldest first. A street address or just a city both work. Years are enough; add exact dates if you know them.</p>
+        <ol class="chapters" id="chapters"></ol>
+        <button type="button" class="button secondary" id="add-chapter">Add another place</button>
+      </section>
+
+      <div class="trap" aria-hidden="true">
+        <label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+      </div>
+
+      <p class="form-error" id="form-error" role="alert" hidden></p>
+      <div class="submit-row">
+        <button type="submit" class="button primary" id="submit">Add my worldline</button>
+        <p class="fine">New worldlines appear on the map after a short review.</p>
+      </div>
+      <p class="fine attribution">Place search: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, via <a href="https://photon.komoot.io/">Photon</a> by komoot.</p>
+    </form>
+
+    <aside class="preview" aria-label="Preview">
+      <p class="preview-label">Your worldline</p>
+      <div class="preview-stage">
+        <canvas id="preview" tabindex="0" role="img" aria-label="Preview of your worldline in a space-time cube. The floor is space, time runs upward."></canvas>
+      </div>
+      <p class="fine preview-empty" id="preview-empty">Your path appears here as you add places.</p>
+    </aside>
+  </main>
+
+  <main class="done" id="done" hidden>
+    <h2 class="page-title" tabindex="-1" id="done-title">Your worldline has been added</h2>
+    <p class="lead">It will appear on the map once it has been reviewed.</p>
+    <dl class="ids">
+      <dt>Public ID</dt>
+      <dd><code id="public-id"></code></dd>
+    </dl>
+    <section class="claim">
+      <h3>Your secret claim code</h3>
+      <p>This code is the only way to link this worldline to your identity later. Keep it somewhere safe and private. It is shown only once and cannot be recovered.</p>
+      <p class="code" id="claim-code"></p>
+      <div class="actions">
+        <button type="button" class="button primary" id="copy">Copy</button>
+        <button type="button" class="button secondary" id="download">Download as text file</button>
+      </div>
+      <p class="fine" id="saved-status" role="status"></p>
+    </section>
+    <p><a href="../">Back to the worldlines project</a></p>
+  </main>
+
+  <script src="../assets/cube.js"></script>
+  <script src="../assets/add.js"></script>
+</body>
+</html>

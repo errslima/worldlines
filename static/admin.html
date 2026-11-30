@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Moderation · The worldlines project</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page">
+  <header class="bar">
+    <h1><a href="../">The worldlines project</a></h1>
+    <button type="button" class="button secondary" id="logout">Log out</button>
+  </header>
+  <main class="admin">
+    <h2 class="page-title">Moderation</h2>
+    <div class="tabs" role="tablist" aria-label="Worldlines by status">
+      <button type="button" role="tab" data-status="pending" aria-selected="true">Pending <span class="count"></span></button>
+      <button type="button" role="tab" data-status="approved" aria-selected="false">Approved <span class="count"></span></button>
+      <button type="button" role="tab" data-status="rejected" aria-selected="false">Rejected <span class="count"></span></button>
+    </div>
+    <p class="form-error" id="admin-error" role="alert" hidden></p>
+    <div id="items" class="items" role="tabpanel"></div>
+  </main>
+  <script src="../assets/admin.js"></script>
+</body>
+</html>
