@@ -14,10 +14,24 @@
     <h1><a href="../">The worldlines project</a></h1>
   </header>
 
+  <!-- Edit mode (served at edit/): unlock the worldline with its claim code first. -->
+  <main class="login" id="claim" hidden>
+    <form id="claim-form" novalidate>
+      <h2 class="page-title">Edit my worldline</h2>
+      <p class="lead">Enter the secret claim code you got when you added your worldline.</p>
+      <div class="field">
+        <label for="claim-input">Claim code</label>
+        <input id="claim-input" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="wl-xxxx-xxxx-xxxx-xxxx-xxxx">
+      </div>
+      <p class="form-error" id="claim-error" role="alert" hidden></p>
+      <button type="submit" class="button primary">Open my worldline</button>
+    </form>
+  </main>
+
   <main class="add" id="add">
     <form id="worldline" class="add-form" novalidate>
-      <h2 class="page-title">Add my worldline</h2>
-      <p class="lead">Your worldline is the path you have taken through space and time. Tell us where you were born and where you have lived since. You stay anonymous.</p>
+      <h2 class="page-title" id="form-title" tabindex="-1">Add my worldline</h2>
+      <p class="lead" id="form-lead">Your worldline is the path you have taken through space and time. Tell us where you were born and where you have lived since. You stay anonymous.</p>
 
       <section class="step">
         <h3>Where and when were you born, and when did you move out?</h3>
@@ -38,7 +52,8 @@
       <p class="form-error" id="form-error" role="alert" hidden></p>
       <div class="submit-row">
         <button type="submit" class="button primary" id="submit">Add my worldline</button>
-        <p class="fine">New worldlines appear on the map after a short review.</p>
+        <button type="button" class="button secondary" id="delete" hidden>Delete my worldline</button>
+        <p class="fine" id="submit-note">New worldlines appear on the map after a short review.</p>
       </div>
       <p class="fine attribution">Place search: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, via <a href="https://photon.komoot.io/">Photon</a> by komoot.</p>
     </form>
@@ -61,7 +76,7 @@
     </dl>
     <section class="claim">
       <h3>Your secret claim code</h3>
-      <p>This code is the only way to link this worldline to your identity later. Keep it somewhere safe and private. It is shown only once and cannot be recovered.</p>
+      <p>With this code you can <a href="../edit/">edit or delete your worldline</a>, and later link it to your identity. Keep it somewhere safe and private. It is shown only once and cannot be recovered.</p>
       <p class="code" id="claim-code"></p>
       <div class="actions">
         <button type="button" class="button primary" id="copy">Copy</button>
@@ -69,6 +84,12 @@
       </div>
       <p class="fine" id="saved-status" role="status"></p>
     </section>
+    <p><a href="../">Back to the worldlines project</a></p>
+  </main>
+
+  <main class="done" id="edited" hidden>
+    <h2 class="page-title" tabindex="-1" id="edited-title">Your changes have been saved</h2>
+    <p class="lead" id="edited-lead">Your worldline is back in the review queue and will reappear on the map once it has been approved.</p>
     <p><a href="../">Back to the worldlines project</a></p>
   </main>
 

@@ -50,7 +50,9 @@
     return el('article', { class: 'item' },
       el('header', {},
         el('code', { text: worldline.id }),
-        el('time', { datetime: worldline.created_at, text: new Date(worldline.created_at).toLocaleString() })),
+        worldline.updated_at
+          ? el('time', { datetime: worldline.updated_at, text: `Edited ${new Date(worldline.updated_at).toLocaleString()}` })
+          : el('time', { datetime: worldline.created_at, text: new Date(worldline.created_at).toLocaleString() })),
       el('p', {}, el('strong', { text: `Born ${worldline.birth.date}` })),
       el('ol', { class: 'timeline' }, ...[birthStay(worldline.birth), ...worldline.chapters].map((stay) =>
         el('li', {}, el('span', { class: 'when', text: `${stay.from} – ${stay.to ?? 'now'}` }), ...place(stay.place),

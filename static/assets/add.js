@@ -64,6 +64,10 @@
       element: field,
       value: () => (current?.checked ? null : isExact ? exact.value : year.value.trim()),
       set(value) {
+        if (current) {
+          current.checked = value === null;
+          year.disabled = exact.disabled = toggle.disabled = current.checked;
+        }
         if (value && value.length === 10) {
           setExact(true);
           exact.value = value;
@@ -339,24 +343,116 @@
       return;
     }
     showError('');
+    const label = submitButton.textContent;
     submitButton.disabled = true;
-    submitButton.textContent = 'Adding…';
+    submitButton.textContent = claimCode ? 'Saving…' : 'Adding…';
     try {
-      const response = await fetch(`${API}worldlines`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ website: form.elements.website.value, ...entry() }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
-      showDone(data);
+      const body = { website: form.elements.website.value, ...entry() };
+      const data = claimCode ? await post('claim/save', { ...body, code: claimCode }) : await post('worldlines', body);
+      if (claimCode) showFinished('Your changes have been saved', 'Your worldline is back in the review queue and will reappear on the map once it has been approved.');
+      else showDone(data);
     } catch (error) {
-      showError(error instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : error.message);
+      showError(error.message);
     } finally {
       submitButton.disabled = false;
-      submitButton.textContent = 'Add my worldline';
+      submitButton.textContent = label;
     }
   });
+
+  async function post(path, body) {
+    let response;
+    try {
+      response = await fetch(API + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new Error('Could not reach the server. Check your connection and try again.');
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+    return data;
+  }
+
+  function showFinished(title, lead) {
+    for (const id of ['claim', 'add']) document.getElementById(id).hidden = true;
+    document.getElementById('edited').hidden = false;
+    document.getElementById('edited-title').textContent = title;
+    document.getElementById('edited-lead').textContent = lead;
+    window.scrollTo(0, 0);
+    document.getElementById('edited-title').focus();
+  }
+
+  // Editing (served at edit/): the claim code unlocks a worldline, which fills this same form.
+  let claimCode = null;
+
+  function fill({ birth, chapters: stays }) {
+    birthDate.set(birth.date);
+    birthPlace.set(birth.place);
+    birthUntil.set(birth.until ?? null);
+    for (const chapter of chapters.splice(0)) chapter.element.remove();
+    for (const stay of stays) {
+      const chapter = addChapter();
+      chapter.place.set(stay.place);
+      chapter.from.set(stay.from);
+      chapter.fromEdited = true;
+      chapter.to.set(stay.to);
+    }
+    if (!chapters.length) addChapter();
+    update();
+  }
+
+  function startEditing() {
+    const claimSection = document.getElementById('claim');
+    const claimForm = document.getElementById('claim-form');
+    const claimInput = document.getElementById('claim-input');
+    const claimError = document.getElementById('claim-error');
+    const deleteButton = document.getElementById('delete');
+    document.title = 'Edit my worldline · The worldlines project';
+    document.getElementById('add').hidden = true;
+    claimSection.hidden = false;
+    claimInput.focus();
+
+    claimForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      claimError.hidden = true;
+      const button = claimForm.querySelector('button');
+      button.disabled = true;
+      try {
+        const worldline = await post('claim', { code: claimInput.value });
+        claimCode = claimInput.value;
+        fill(worldline);
+        const shown = worldline.status === 'approved' ? 'It is on the map now.'
+          : worldline.status === 'pending' ? 'It is waiting for review.' : 'It was not approved for the map.';
+        document.getElementById('form-title').textContent = 'Edit my worldline';
+        document.getElementById('form-lead').textContent = `${shown} Change anything below and save. After saving, it is reviewed again before it shows on the map.`;
+        submitButton.textContent = 'Save changes';
+        document.getElementById('submit-note').textContent = 'Saved changes appear on the map after a short review.';
+        deleteButton.hidden = false;
+        claimSection.hidden = true;
+        document.getElementById('add').hidden = false;
+        document.getElementById('form-title').focus();
+      } catch (error) {
+        claimError.textContent = error.message;
+        claimError.hidden = false;
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    deleteButton.addEventListener('click', async () => {
+      if (!confirm('Delete your worldline? This cannot be undone.')) return;
+      deleteButton.disabled = true;
+      try {
+        await post('claim/delete', { code: claimCode });
+        showFinished('Your worldline has been deleted', 'It has been removed from the worldlines project.');
+      } catch (error) {
+        showError(error.message);
+        deleteButton.disabled = false;
+      }
+    });
+  }
 
   function showDone({ id, claim_code: code }) {
     let saved = false;
@@ -410,4 +506,5 @@
 
   addChapter();
   update();
+  if (/\/edit\/$/.test(location.pathname)) startEditing();
 })();

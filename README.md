@@ -17,6 +17,7 @@ when something changes.
 | Add page: birth stay, other stays, address search, live preview | Live |
 | Anonymous submission: public ID and secret claim code (copy, download) | Live |
 | Moderation queue and password-protected admin page | Live |
+| Edit or delete a worldline with its claim code (`/edit/`) | Live |
 | Email the claim code to myself | Deferred |
 | Link a worldline to an identity: Google login, or email and password | Deferred |
 
@@ -108,11 +109,21 @@ and the map must use it too.
 - The code is shown once, with exactly two options for now: **Copy** and **Download as text
   file**. The page warns before leaving if neither was used.
 - Only the SHA-256 of the code is stored. A lost code cannot be recovered.
+- **Editing** (`/edit/`, linked as "Edit my worldline" in the front-page header and from the
+  claim code on the add page's confirmation screen):
+  - The visitor enters their claim code. It is forgiving of pasted spaces, capitals, a missing
+    `wl-` and the look-alikes o/i/l.
+  - The add form opens filled in with their worldline and says whether it is on the map,
+    waiting for review or not approved.
+  - **Save changes** replaces the worldline, keeping its public ID and code. **An edit always
+    goes back to moderation** (`pending`, off the map) until it is approved again.
+  - **Delete my worldline** (after a confirmation) removes it permanently.
+  - The edit page is `add.html` served at `edit/`; `add.js` switches to edit mode on that path.
+  - Claim-code endpoints are POST-only, so codes never appear in URLs or logs.
 - **Deferred:**
   - "Email it to myself" (needs an email provider).
   - Claiming: link a worldline to an identity by logging in with **Google** or creating an
     account with **email and password**, then entering the claim code.
-  - Editing or deleting with the code.
 
 ### Moderation
 
@@ -121,13 +132,16 @@ and the map must use it too.
   `./deploy/set-admin-password.sh` prompts on the VPS and stores a scrypt hash in
   `/etc/worldlines/worldlines.env`. No password or hash is in the repo.
 - The admin page has Pending, Approved and Rejected tabs. Each card shows the birth date and
-  every stay with dates and an OpenStreetMap link. Actions: Approve, Reject, Back to pending.
+  every stay with dates and an OpenStreetMap link. Edited worldlines show "Edited <time>".
+  Actions: Approve, Reject, Back to pending.
 - Sessions last 8 hours (in memory, so a restart logs out). There are 5 failed logins per IP
   per 15 minutes.
 
 ### Limits
 
 - Submissions: 5 per IP per hour, 300 per day in total.
+- Wrong claim codes: 10 per IP per 15 minutes (then that IP is locked out of all claim-code
+  actions until the window passes), and 300 per hour in total.
 - Place search: 60 per IP per minute, and at most 5 upstream Photon calls per second.
 - Request body: 64 KB. At most 100 other places.
 
@@ -157,7 +171,7 @@ and the map must use it too.
 
 SQLite table `worldlines` (`store.py`): `id`, `claim_hash`, `status`
 (`pending`/`approved`/`rejected`), `birth` (JSON), `chapters` (JSON), `created_at`,
-`reviewed_at`. Stays are stored as entered, with chapters sorted by start, and the path is
+`reviewed_at`, `updated_at` (last edit; added on startup to older databases). Stays are stored as entered, with chapters sorted by start, and the path is
 derived on the client.
 
 ```json
@@ -184,6 +198,9 @@ derived on the client.
 | GET | `api/places?q=…&lang=en` | Up to 6 address/city suggestions `{label, lat, lon, precision, osm}` (min. 3 characters) |
 | POST | `api/worldlines` | Submit `{birth, chapters, website}`; returns `201 {id, claim_code, status}`. Needs a same-origin `Origin` header. |
 | GET | `api/worldlines` | Approved worldlines `[{id, birth, chapters}]` |
+| POST | `api/claim` | `{code}` → that worldline `{id, status, birth, chapters, created_at, updated_at}`; 404 for a wrong code, 429 when locked out |
+| POST | `api/claim/save` | `{code, birth, chapters, website}` → replaces it and sets it back to `pending` |
+| POST | `api/claim/delete` | `{code}` → deletes it |
 | GET | `api/health` | Liveness |
 | POST | `admin/api/login`, `admin/api/logout` | Admin session cookie |
 | GET | `admin/api/worldlines?status=pending` | `{items, counts}` (admin) |

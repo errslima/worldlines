@@ -160,4 +160,34 @@ async def test_add_and_moderate(site, browser):
     await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
     await expect(page.locator('#map canvas')).to_have_count(2)  # MapLibre's and deck.gl's
     await page.wait_for_timeout(500)
+
+    # Edit with the claim code: the form opens filled in; saving sends it back to moderation.
+    await page.get_by_role('link', name='Edit my worldline').click()
+    await page.get_by_label('Claim code').fill('wrong')
+    await page.get_by_role('button', name='Open my worldline').click()
+    await expect(page.locator('#claim-error')).to_have_text('No worldline matches this claim code.')
+    await page.get_by_label('Claim code').fill(code)
+    await page.get_by_role('button', name='Open my worldline').click()
+    await expect(page.locator('#form-lead')).to_contain_text('It is on the map now.')
+    assert await page.get_by_label('Birth place').input_value() == PORTO['label']
+    assert await page.get_by_label('Moved out').input_value() == '2006'
+    chapters = page.locator('.chapter')
+    await expect(chapters).to_have_count(2)
+    assert await chapters.nth(0).get_by_label('Until now').is_checked()  # Berlin, stored first
+    await chapters.nth(1).get_by_role('button', name='Remove').click()  # the holiday
+    await page.get_by_role('button', name='Save changes').click()
+    await expect(page.locator('#edited-title')).to_have_text('Your changes have been saved')
+
+    await page.goto(site + 'admin/')
+    item = page.locator('.item')
+    await expect(item.locator('header time')).to_contain_text('Edited')
+    await expect(item.locator('.timeline li')).to_have_count(2)
+
+    await page.goto(site + 'edit/')
+    await page.get_by_label('Claim code').fill(code)
+    await page.get_by_role('button', name='Open my worldline').click()
+    await expect(page.locator('#form-lead')).to_contain_text('waiting for review')
+    page.once('dialog', lambda dialog: dialog.accept())
+    await page.get_by_role('button', name='Delete my worldline').click()
+    await expect(page.locator('#edited-title')).to_have_text('Your worldline has been deleted')
     assert errors == []

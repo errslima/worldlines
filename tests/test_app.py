@@ -155,3 +155,45 @@ def test_photon_results_become_labelled_places():
     assert to_places(features) == [BERLIN, {**PORTO, 'osm': 'R3372453'}]
     assert describe({'type': 'city', 'name': 'Springfield', 'state': 'Illinois', 'country': 'United States'}) \
         == 'Springfield, Illinois, United States'
+
+
+async def test_edit_and_delete_with_claim_code(client):
+    created = await (await post(client, '/api/worldlines', WORLDLINE)).json()
+    code = created['claim_code']
+    await login(client)
+    await post(client, f"/admin/api/worldlines/{created['id']}", {'status': 'approved'})
+
+    # Pasted codes are forgiven spaces, capitals and a missing prefix.
+    for variant in (code, f'  {code.upper()} ', code.removeprefix('wl-').replace('-', '')):
+        response = await post(client, '/api/claim', {'code': variant})
+        assert response.status == 200, variant
+    opened = await response.json()
+    assert opened['id'] == created['id'] and opened['status'] == 'approved'
+    assert opened['birth'] == WORLDLINE['birth'] and 'claim_hash' not in opened
+
+    # An edit replaces the worldline and sends it back to moderation.
+    edited = {**WORLDLINE, 'chapters': [WORLDLINE['chapters'][1]], 'code': code}
+    response = await post(client, '/api/claim/save', edited)
+    assert response.status == 200 and (await response.json())['status'] == 'pending'
+    assert await (await client.get('/api/worldlines')).json() == []
+    [item] = (await (await client.get('/admin/api/worldlines?status=pending')).json())['items']
+    assert len(item['chapters']) == 1 and item['updated_at'] and item['reviewed_at'] is None
+
+    invalid = {**edited, 'birth': {**WORLDLINE['birth'], 'date': '2999'}}
+    assert (await post(client, '/api/claim/save', invalid)).status == 400
+
+    assert (await post(client, '/api/claim/delete', {'code': code})).status == 200
+    assert (await post(client, '/api/claim', {'code': code})).status == 404
+    counts = (await (await client.get('/admin/api/worldlines')).json())['counts']
+    assert counts == {'pending': 0, 'approved': 0, 'rejected': 0}
+
+
+async def test_wrong_claim_codes_are_limited(client):
+    created = await (await post(client, '/api/worldlines', WORLDLINE)).json()
+    wrong = 'wl-0000-0000-0000-0000-0000'
+    statuses = [(await post(client, '/api/claim', {'code': wrong})).status for _ in range(10)]
+    assert statuses == [404] * 10
+    # Locked out, even with the right code, until the window passes.
+    assert (await post(client, '/api/claim', {'code': created['claim_code']})).status == 429
+    response = await client.post('/api/claim', json={'code': created['claim_code']}, headers={'Origin': 'https://evil.test'})
+    assert response.status == 403

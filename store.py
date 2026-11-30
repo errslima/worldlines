@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS worldlines (
     birth TEXT NOT NULL,
     chapters TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    reviewed_at TEXT
+    reviewed_at TEXT,
+    updated_at TEXT
 );
 CREATE INDEX IF NOT EXISTS worldlines_status ON worldlines (status, created_at);
 """
@@ -31,6 +32,9 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.executescript(SCHEMA)
+        columns = {row['name'] for row in self.db.execute('PRAGMA table_info(worldlines)')}
+        if 'updated_at' not in columns:  # databases from before editing existed
+            self.db.execute('ALTER TABLE worldlines ADD COLUMN updated_at TEXT')
 
     def add(self, worldline_id, claim_hash, birth, chapters):
         """Insert a pending worldline; raises sqlite3.IntegrityError if the id is taken."""
@@ -48,6 +52,19 @@ class Store:
         counts.update(self.db.execute('SELECT status, COUNT(*) FROM worldlines GROUP BY status').fetchall())
         return counts
 
+    def find_by_claim(self, claim_hash):
+        row = self.db.execute('SELECT * FROM worldlines WHERE claim_hash = ?', (claim_hash,)).fetchone()
+        return self._row(row) if row else None
+
+    def replace(self, worldline_id, birth, chapters):
+        """Save an edit; it goes back to the moderation queue."""
+        self.db.execute(
+            "UPDATE worldlines SET birth = ?, chapters = ?, status = 'pending', reviewed_at = NULL, updated_at = ? "
+            'WHERE id = ?', (json.dumps(birth), json.dumps(chapters), utc_now(), worldline_id))
+
+    def delete(self, worldline_id):
+        self.db.execute('DELETE FROM worldlines WHERE id = ?', (worldline_id,))
+
     def set_status(self, worldline_id, status):
         cursor = self.db.execute(
             'UPDATE worldlines SET status = ?, reviewed_at = ? WHERE id = ?', (status, utc_now(), worldline_id))
@@ -63,4 +80,5 @@ class Store:
             'chapters': json.loads(row['chapters']),
             'created_at': row['created_at'],
             'reviewed_at': row['reviewed_at'],
+            'updated_at': row['updated_at'],
         }
