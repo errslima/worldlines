@@ -10,11 +10,12 @@ from server import create_app
 ORIGIN = 'http://worldlines.test'
 PORTO = {'label': 'Porto, Portugal', 'lat': 41.1496, 'lon': -8.611, 'precision': 'city', 'osm': 'R3372453'}
 BERLIN = {'label': 'Oranienstraße 25, 10999 Berlin, Germany', 'lat': 52.5017, 'lon': 13.4189, 'precision': 'address', 'osm': 'N1'}
+# Entered out of order, with a holiday back home overlapping the stay in Berlin.
 WORLDLINE = {
-    'birth': {'date': '1988-04-12', 'place': PORTO},
+    'birth': {'date': '1988-04-12', 'place': PORTO, 'until': '2006'},
     'chapters': [
+        {'place': PORTO, 'from': '2010-07-01', 'to': '2010-07-14'},
         {'place': BERLIN, 'from': '2006', 'to': None},
-        {'place': PORTO, 'from': '1988-04-12', 'to': '2006'},
     ],
 }
 
@@ -76,12 +77,19 @@ async def test_submit_review_and_publish(client):
     assert queue['counts'] == {'pending': 1, 'approved': 0, 'rejected': 0}
     [item] = queue['items']
     assert 'claim_hash' not in item and created['claim_code'] not in str(item)
-    assert [c['from'] for c in item['chapters']] == ['1988-04-12', '2006']
+    assert item['birth']['until'] == '2006'
+    assert [c['from'] for c in item['chapters']] == ['2006', '2010-07-01']  # stored sorted by start
 
     response = await post(client, f"/admin/api/worldlines/{created['id']}", {'status': 'approved'})
     assert response.status == 200
     [public] = await (await client.get('/api/worldlines')).json()
-    assert public['id'] == created['id'] and public['chapters'][1]['to'] is None
+    assert public['id'] == created['id'] and public['chapters'][0]['to'] is None
+
+
+async def test_birth_place_alone_is_a_worldline(client):
+    birth = {**WORLDLINE['birth'], 'until': None}
+    response = await post(client, '/api/worldlines', {'birth': birth, 'chapters': []})
+    assert response.status == 201
 
 
 @pytest.mark.parametrize('change, message', [
@@ -91,7 +99,9 @@ async def test_submit_review_and_publish(client):
     (lambda w: w['chapters'][0]['place'].update(precision='country'), 'address or a city'),
     (lambda w: w['chapters'][0].update(to='2001'), 'ends before it starts'),
     (lambda w: w['chapters'][1].update(**{'from': '1970'}), 'before your birth'),
-    (lambda w: w.update(chapters=[]), 'at least one place'),
+    (lambda w: w['birth'].pop('until'), 'Moved out'),
+    (lambda w: w['birth'].update(until='1987'), 'before your birth'),
+    (lambda w: w.update(chapters={}), 'Unexpected'),
 ])
 async def test_rejects_invalid_worldlines(client, change, message):
     worldline = {'birth': dict(WORLDLINE['birth']), 'chapters': [

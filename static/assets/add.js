@@ -1,8 +1,8 @@
-// Add-my-worldline form: birth, dated places with place search, live preview and submission.
+// Add-my-worldline form: birth stay, other dated places with place search, live preview and submission.
 (() => {
   const API = '../api/';
+  const { path, span, now } = WorldlinePath;
   const today = new Date().toISOString().slice(0, 10);
-  const thisYear = +today.slice(0, 4);
   const language = (navigator.language || 'en').slice(0, 2).toLowerCase();
   let ids = 0;
   const nextId = (prefix) => `${prefix}-${++ids}`;
@@ -19,42 +19,23 @@
     return node;
   }
 
-  // Fractional years. A bare year spans the whole year: `bound` picks its 'start', 'end'
-  // or 'mid'. Validation compares start with end, like the server; the preview uses mid.
-  function years(value, bound = 'mid') {
-    if (value === null) return nowYears;
-    if (/^\d{4}$/.test(value)) {
-      const year = +value;
-      return year >= 1880 && year <= thisYear ? year + { start: 0, mid: .5, end: 1 }[bound] : null;
-    }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      const day = Date.parse(value + 'T00:00:00Z');
-      if (Number.isNaN(day)) return null;
-      const year = new Date(day).getUTCFullYear();
-      return year + (day - Date.UTC(year, 0, 1)) / (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1));
-    }
-    return null;
-  }
-  const nowYears = years(today);
+  // null is "until now"; otherwise a year or exact date between 1880 and today.
+  const validDate = (value) => value === null || (span(value) !== null && value >= '1880' && value.slice(0, 10) <= today);
 
-  const validDate = (value) => value === null
-    || (/^\d{4}$/.test(value) && +value >= 1880 && +value <= thisYear)
-    || (/^\d{4}-\d{2}-\d{2}$/.test(value) && value >= '1880-01-01' && value <= today && years(value) !== null);
-
-  // A year, or an exact date after "Exact date" is pressed; optionally "Until now" (value null).
-  function dateField(labelText, { allowNow = false, onChange }) {
+  // A year, or an exact date after "Exact date" is pressed; optionally an "until now" box (value null).
+  function dateField(labelText, { nowLabel = null, onChange }) {
     const yearId = nextId('year'), exactId = nextId('exact');
     const label = el('label', { for: yearId, text: labelText });
     const year = el('input', { id: yearId, type: 'text', inputmode: 'numeric', maxlength: '4', placeholder: 'Year', autocomplete: 'off', class: 'year' });
     const exact = el('input', { id: exactId, type: 'date', min: '1880-01-01', max: today, hidden: true, class: 'exact' });
     const toggle = el('button', { type: 'button', class: 'link', text: 'Exact date' });
     const field = el('div', { class: 'field date-field' }, label, el('div', { class: 'date' }, year, exact, toggle));
-    let now = null, isExact = false;
-    if (allowNow) {
-      now = el('input', { type: 'checkbox' });
-      field.append(el('label', { class: 'check' }, now, 'Until now'));
-      now.addEventListener('change', () => {
-        year.disabled = exact.disabled = toggle.disabled = now.checked;
+    let current = null, isExact = false;
+    if (nowLabel) {
+      current = el('input', { type: 'checkbox' });
+      field.append(el('label', { class: 'check' }, current, nowLabel));
+      current.addEventListener('change', () => {
+        year.disabled = exact.disabled = toggle.disabled = current.checked;
         onChange();
       });
     }
@@ -81,7 +62,7 @@
 
     return {
       element: field,
-      value: () => (now?.checked ? null : isExact ? exact.value : year.value.trim()),
+      value: () => (current?.checked ? null : isExact ? exact.value : year.value.trim()),
       set(value) {
         if (value && value.length === 10) {
           setExact(true);
@@ -211,6 +192,7 @@
     return {
       element: field,
       value: () => selected,
+      typed: () => input.value.trim() !== '',
       set,
       focus: () => input.focus(),
       invalid: (on) => input.setAttribute('aria-invalid', String(on)),
@@ -220,39 +202,44 @@
   const form = document.getElementById('worldline');
   const formError = document.getElementById('form-error');
   const submitButton = document.getElementById('submit');
+  const addButton = document.getElementById('add-chapter');
   const chapterList = document.getElementById('chapters');
   const chapters = [];
 
-  const birthDate = dateField('Birth date', { onChange: birthChanged });
-  const birthPlace = placeField('Birth place', { onChange: birthChanged });
-  document.getElementById('birth').append(birthDate.element, birthPlace.element);
+  const birthDate = dateField('Birth date', { onChange: update });
+  const birthPlace = placeField('Birth place', { onChange: update });
+  const birthUntil = dateField('Moved out', { nowLabel: 'Still living there', onChange: movedOut });
+  document.getElementById('birth').append(birthDate.element, birthPlace.element, birthUntil.element);
 
-  // Place 1 follows the birth fields until the visitor edits it.
-  function birthChanged() {
+  // Place 1 starts where the birth stay ended until the visitor sets its own start.
+  function movedOut() {
     const first = chapters[0];
-    if (first && !first.touched) {
-      first.place.set(birthPlace.value());
-      first.from.set(birthDate.value() || '');
-    }
+    if (first && !first.fromEdited) first.from.set(birthUntil.value() || '');
     update();
   }
+
+  // A place row nobody started filling in (prefilled start aside) is ignored.
+  const isEmpty = (chapter) => !chapter.place.typed() && chapter.to.value() === ''
+    && (chapter.from.value() === '' || !chapter.fromEdited);
+  const filled = () => chapters.filter((chapter) => !isEmpty(chapter));
 
   function renumber() {
     chapters.forEach((chapter, i) => {
       chapter.title.textContent = `Place ${i + 1}`;
-      chapter.remove.hidden = chapters.length === 1;
     });
+    addButton.textContent = chapters.length ? 'Add another place' : 'Add a place';
   }
 
   function addChapter() {
-    const chapter = { touched: false };
-    const touched = () => {
-      chapter.touched = true;
-      update();
-    };
-    chapter.place = placeField('Address or city', { onChange: touched });
-    chapter.from = dateField('From', { onChange: touched });
-    chapter.to = dateField('Until', { allowNow: true, onChange: update });
+    const chapter = { fromEdited: false };
+    chapter.place = placeField('Address or city', { onChange: update });
+    chapter.from = dateField('From', {
+      onChange: () => {
+        chapter.fromEdited = true;
+        update();
+      },
+    });
+    chapter.to = dateField('Until', { nowLabel: 'Until now', onChange: update });
     chapter.title = el('h4');
     chapter.remove = el('button', { type: 'button', class: 'link', text: 'Remove' });
     chapter.element = el('li', { class: 'chapter' },
@@ -265,15 +252,23 @@
       renumber();
       update();
     });
-    const previous = chapters[chapters.length - 1];
-    if (previous && previous.to.value()) chapter.from.set(previous.to.value());
+    // Most people add places in order, so start where the previous stay ended.
+    const previousEnd = chapters.length ? chapters[chapters.length - 1].to.value() : birthUntil.value();
+    if (previousEnd) chapter.from.set(previousEnd);
     chapters.push(chapter);
     chapterList.append(chapter.element);
     renumber();
     return chapter;
   }
 
-  document.getElementById('add-chapter').addEventListener('click', () => addChapter().place.focus());
+  addButton.addEventListener('click', () => addChapter().place.focus());
+
+  function entry() {
+    return {
+      birth: { date: birthDate.value(), place: birthPlace.value(), until: birthUntil.value() },
+      chapters: filled().map((chapter) => ({ place: chapter.place.value(), from: chapter.from.value(), to: chapter.to.value() })),
+    };
+  }
 
   const cube = WorldlineCube(document.getElementById('preview'));
   const previewEmpty = document.getElementById('preview-empty');
@@ -285,25 +280,17 @@
       const problems = check();
       showError(problems.length ? problems[0][1] : '');
     }
-    const stops = [];
-    const born = years(birthDate.value());
-    if (birthPlace.value() && born !== null) stops.push([born, birthPlace.value()]);
-    for (const chapter of chapters) {
-      const place = chapter.place.value();
-      const from = years(chapter.from.value()), to = years(chapter.to.value());
-      if (place && from !== null && to !== null && to >= from) stops.push([from, place], [Math.min(to, nowYears), place]);
-    }
-    stops.sort((a, b) => a[0] - b[0]);
+    const stops = path(entry());
     previewEmpty.hidden = stops.length > 0;
     if (!stops.length) return cube.setLines([]);
 
-    const t0 = stops[0][0], t1 = Math.max(nowYears, stops[stops.length - 1][0]);
+    const t0 = stops[0][0], t1 = Math.max(now(), stops[stops.length - 1][0]);
     const lats = stops.map(([, place]) => place.lat);
     const shrink = Math.cos(((Math.min(...lats) + Math.max(...lats)) / 2) * Math.PI / 180);
     const xs = stops.map(([, place]) => place.lon * shrink);
     const midX = (Math.min(...xs) + Math.max(...xs)) / 2, midY = (Math.min(...lats) + Math.max(...lats)) / 2;
-    const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...lats) - Math.min(...lats)) || 1;
-    const scale = 1.6 / span;
+    const extent = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...lats) - Math.min(...lats)) || 1;
+    const scale = 1.6 / extent;
     cube.setLines([stops.map(([t, place], i) =>
       [(t - t0) / (t1 - t0 || 1), (xs[i] - midX) * scale, -(place.lat - midY) * scale])]);
   }
@@ -314,16 +301,27 @@
       field.invalid(!ok);
       if (!ok) problems.push([field, message]);
     };
+    const flag = (field, message) => {
+      field.invalid(true);
+      problems.push([field, message]);
+    };
     need(birthDate.value() !== null && validDate(birthDate.value()), birthDate, 'Enter your birth year or birth date.');
     need(!!birthPlace.value(), birthPlace, 'Choose your birth place from the suggestions.');
-    chapters.forEach((chapter, i) => {
-      const name = `Place ${i + 1}`;
+    need(validDate(birthUntil.value()), birthUntil, 'Enter when you moved out of your birth place, or tick "Still living there".');
+    const born = span(birthDate.value()), out = span(birthUntil.value());
+    if (born && out && out[1] < born[0]) flag(birthUntil, 'You moved out of your birth place before your birth date.');
+    for (const chapter of filled()) {
+      const name = chapter.title.textContent;
       need(!!chapter.place.value(), chapter.place, `${name}: choose an address or city from the suggestions.`);
-      need(validDate(chapter.from.value()), chapter.from, `${name}: enter when you moved there.`);
+      need(chapter.from.value() !== null && validDate(chapter.from.value()), chapter.from, `${name}: enter when you moved there.`);
       need(validDate(chapter.to.value()), chapter.to, `${name}: enter when you left, or tick "Until now".`);
-      const from = years(chapter.from.value(), 'start'), to = years(chapter.to.value(), 'end');
-      if (from !== null && to !== null && to < from) problems.push([chapter.to, `${name}: ends before it starts.`]);
-    });
+      const from = span(chapter.from.value()), to = span(chapter.to.value());
+      if (from && to && to[1] < from[0]) flag(chapter.to, `${name}: ends before it starts.`);
+      if (from && born && from[1] < born[0]) flag(chapter.from, `${name}: starts before your birth date.`);
+    }
+    for (const chapter of chapters.filter(isEmpty)) {
+      for (const field of [chapter.place, chapter.from, chapter.to]) field.invalid(false);
+    }
     return problems;
   }
 
@@ -347,11 +345,7 @@
       const response = await fetch(`${API}worldlines`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          website: form.elements.website.value,
-          birth: { date: birthDate.value(), place: birthPlace.value() },
-          chapters: chapters.map((chapter) => ({ place: chapter.place.value(), from: chapter.from.value(), to: chapter.to.value() })),
-        }),
+        body: JSON.stringify({ website: form.elements.website.value, ...entry() }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');

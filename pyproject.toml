@@ -8,6 +8,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "playwright>=1.65.2",
     "pytest>=8.3",
     "pytest-aiohttp>=1.1",
 ]

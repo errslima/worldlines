@@ -37,6 +37,8 @@
     return [el('a', { href: map, target: '_blank', rel: 'noopener noreferrer', text: p.label }), ' ', el('span', { class: 'tag', text: p.precision })];
   }
 
+  const birthStay = (birth) => ({ from: birth.date, to: birth.until, place: birth.place, birth: true });
+
   function card(worldline) {
     const actions = el('div', { class: 'actions' });
     for (const [target, label] of [['approved', 'Approve'], ['rejected', 'Reject'], ['pending', 'Back to pending']]) {
@@ -49,9 +51,10 @@
       el('header', {},
         el('code', { text: worldline.id }),
         el('time', { datetime: worldline.created_at, text: new Date(worldline.created_at).toLocaleString() })),
-      el('p', {}, el('strong', { text: `Born ${worldline.birth.date}` }), ' in ', ...place(worldline.birth.place)),
-      el('ol', { class: 'timeline' }, ...worldline.chapters.map((chapter) =>
-        el('li', {}, el('span', { class: 'when', text: `${chapter.from} – ${chapter.to ?? 'now'}` }), ...place(chapter.place)))),
+      el('p', {}, el('strong', { text: `Born ${worldline.birth.date}` })),
+      el('ol', { class: 'timeline' }, ...[birthStay(worldline.birth), ...worldline.chapters].map((stay) =>
+        el('li', {}, el('span', { class: 'when', text: `${stay.from} – ${stay.to ?? 'now'}` }), ...place(stay.place),
+          stay.birth ? el('span', { class: 'fine', text: ' · birthplace' }) : ''))),
       actions);
   }
 

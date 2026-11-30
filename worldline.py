@@ -1,7 +1,9 @@
-"""Validation of submitted worldlines: a birth plus a list of places with date ranges.
+"""Validation of submitted worldlines: a birth stay plus a list of other stays.
 
-Dates are either a year ("1998") or an exact date ("1998-05-17"). Places come from the
-place search and carry a label, coordinates and their precision (address or city).
+Dates are either a year ("1998") or an exact date ("1998-05-17"); an end of None means
+"until now". Places come from the place search and carry a label, coordinates and their
+precision (address or city). Stays may overlap and arrive in any order; they are stored
+sorted by start, and static/assets/worldline.js turns them into the drawn path.
 """
 import re
 from datetime import date
@@ -64,11 +66,16 @@ def clean(data):
         raise Invalid('Tell us when and where you were born.')
     birth = data['birth']
     birth_first, _ = date_span(birth.get('date'), 'Birth date')
-    clean_birth = {'date': birth['date'], 'place': clean_place(birth.get('place'), 'Birth place')}
+    place = clean_place(birth.get('place'), 'Birth place')
+    if 'until' not in birth:
+        raise Invalid('Moved out: enter when you moved out of your birth place, or "still living there".')
+    if birth['until'] is not None and date_span(birth['until'], 'Moved out')[1] < birth_first:
+        raise Invalid('Moved out: cannot be before your birth date.')
+    clean_birth = {'date': birth['date'], 'place': place, 'until': birth['until']}
 
     chapters = data.get('chapters')
-    if not isinstance(chapters, list) or not chapters:
-        raise Invalid('Add at least one place where you have lived.')
+    if not isinstance(chapters, list):
+        raise Invalid('Unexpected request.')
     if len(chapters) > MAX_CHAPTERS:
         raise Invalid(f'Add at most {MAX_CHAPTERS} places.')
     result = []

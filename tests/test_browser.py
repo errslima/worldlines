@@ -1,0 +1,154 @@
+"""Browser tests: worldline path rules (static/assets/worldline.js) and the add/admin flow.
+
+Needs Chromium for Playwright: `uv run playwright install chromium-headless-shell`.
+Skipped when it is missing.
+"""
+import pytest
+from playwright.async_api import async_playwright, expect
+
+from admin import password_hash
+from server import create_app
+
+PORTO = {'label': 'Porto, Portugal', 'lat': 41.15, 'lon': -8.61, 'precision': 'city', 'osm': 'R1'}
+BERLIN = {'label': 'Oranienstraße 25, 10999 Berlin, Germany', 'lat': 52.5, 'lon': 13.42, 'precision': 'address', 'osm': 'N2'}
+ALGARVE = {'label': 'Praia da Rocha, Portimão, Portugal', 'lat': 37.12, 'lon': -8.54, 'precision': 'city', 'osm': 'N3'}
+NOW = 2026.9
+
+
+class FakePlaces:
+    async def search(self, query, language=None):
+        words = query.casefold().split()
+        return [p for p in (PORTO, BERLIN, ALGARVE) if all(w in p['label'].casefold() for w in words)]
+
+    async def close(self):
+        pass
+
+
+@pytest.fixture
+async def site(aiohttp_server, monkeypatch):
+    monkeypatch.delenv('WORLDLINES_ORIGIN', raising=False)
+    monkeypatch.setenv('WORLDLINES_ADMIN_PASSWORD_HASH', password_hash('local-test-only'))
+    server = await aiohttp_server(create_app(':memory:', FakePlaces()))
+    return str(server.make_url('/'))
+
+
+@pytest.fixture
+async def browser():
+    async with async_playwright() as playwright:
+        try:
+            browser = await playwright.chromium.launch()
+        except Exception as error:
+            pytest.skip(f'Chromium for Playwright is not installed: {error}')
+        yield browser
+        await browser.close()
+
+
+async def path_of(page, entry):
+    return await page.evaluate(
+        '([entry, now]) => WorldlinePath.path(entry, now).map(([t, place]) => [Math.round(t * 1000) / 1000, place.label])',
+        [entry, NOW])
+
+
+async def test_path_rules(site, browser):
+    page = await browser.new_page()
+    await page.goto(site + 'add/')
+    holiday = {'place': ALGARVE, 'from': '2010-07-01', 'to': '2010-07-14'}
+    berlin = {'place': BERLIN, 'from': '2006', 'to': None}
+    entry = {'birth': {'date': '1988', 'place': PORTO, 'until': '2006'}, 'chapters': [holiday, berlin]}
+    # "until 2006" and "from 2006" overlap during 2006: the newer stay wins from its start.
+    # The holiday inside the Berlin stay pulls the line away and back.
+    expected = [
+        [1988, PORTO['label']], [2006, PORTO['label']],
+        [2006, BERLIN['label']], [2010.496, BERLIN['label']],
+        [2010.496, ALGARVE['label']], [2010.534, ALGARVE['label']],
+        [2010.534, BERLIN['label']], [NOW, BERLIN['label']],
+    ]
+    assert await path_of(page, entry) == expected
+    # Input order does not matter.
+    assert await path_of(page, {**entry, 'chapters': [berlin, holiday]}) == expected
+
+    # A gap between stays becomes a straight travel segment (no stops inside it).
+    gap = {'birth': {'date': '1988', 'place': PORTO, 'until': '1990'},
+           'chapters': [{'place': BERLIN, 'from': '1995', 'to': None}]}
+    assert await path_of(page, gap) == [
+        [1988, PORTO['label']], [1991, PORTO['label']], [1995, BERLIN['label']], [NOW, BERLIN['label']]]
+
+    # Equal starts: the shorter stay wins while it lasts.
+    tie = {'birth': {'date': '2000', 'place': PORTO, 'until': None},
+           'chapters': [{'place': ALGARVE, 'from': '2000', 'to': '2000-01-31'}]}
+    assert await path_of(page, tie) == [
+        [2000, ALGARVE['label']], [2000.085, ALGARVE['label']], [2000.085, PORTO['label']], [NOW, PORTO['label']]]
+
+
+async def pick_place(page, field, query, option_text):
+    await field.click()
+    await field.fill(query)
+    option = page.locator('[role=option]', has_text=option_text).first
+    await option.wait_for(timeout=5000)
+    await option.dispatch_event('mousedown')
+
+
+async def test_add_and_moderate(site, browser):
+    context = await browser.new_context(accept_downloads=True)
+    await context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=site.rstrip('/'))
+    page = await context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    await page.goto(site)
+    await page.get_by_role('link', name='Add my worldline').click()
+
+    # An empty form names the first problem; fixing fields clears the marks.
+    await page.get_by_role('button', name='Add my worldline').click()
+    await expect(page.locator('#form-error')).to_contain_text('birth')
+
+    await page.get_by_label('Birth date').fill('1988')
+    await pick_place(page, page.get_by_label('Birth place'), 'Porto', 'Porto, Portugal')
+    await page.get_by_label('Moved out').fill('2006')
+
+    # Holiday first, home second: order does not matter.
+    first = page.locator('.chapter').nth(0)
+    assert await first.get_by_label('From').input_value() == '2006'  # starts where the birth stay ended
+    await pick_place(page, first.get_by_label('Address or city'), 'Rocha', 'Praia da Rocha')
+    await first.locator('.date-field .link').first.click()
+    await first.get_by_label('From').fill('2010-07-01')
+    await first.locator('.date-field .link').nth(1).click()
+    await first.get_by_label('Until', exact=True).fill('2010-07-14')
+
+    await page.get_by_role('button', name='Add another place').click()
+    second = page.locator('.chapter').nth(1)
+    await pick_place(page, second.get_by_label('Address or city'), 'Berlin', 'Oranienstraße 25')
+    assert await second.get_by_label('From').input_value() == '2010-07-14'  # where the previous place ended
+    await second.locator('.date-field .link').first.click()  # back to "year only"
+    await second.get_by_label('From').fill('2006')
+    await second.get_by_label('Until now').check()
+
+    # An untouched extra row is ignored.
+    await page.get_by_role('button', name='Add another place').click()
+    assert await page.locator('[aria-invalid=true]').count() == 0
+    await expect(page.locator('#form-error')).to_be_hidden()
+    assert await page.locator('#preview-empty').is_hidden()
+
+    await page.get_by_role('button', name='Add my worldline').click()
+    await expect(page.locator('#done')).to_be_visible()
+    code = await page.locator('#claim-code').inner_text()
+    await page.get_by_role('button', name='Copy').click()
+    await expect(page.locator('#saved-status')).to_have_text('Copied to the clipboard.')
+    assert await page.evaluate('navigator.clipboard.readText()') == code
+    async with page.expect_download() as download:
+        await page.get_by_role('button', name='Download as text file').click()
+    assert code in open(await (await download.value).path()).read()
+
+    await page.goto(site + 'admin/')
+    await page.get_by_label('Password').fill('local-test-only')
+    await page.get_by_role('button', name='Log in').click()
+    item = page.locator('.item')
+    await expect(item).to_have_count(1)
+    await expect(item.locator('.timeline li')).to_have_count(3)
+    await expect(item.locator('.timeline li').first).to_contain_text('1988 – 2006')
+    await item.get_by_role('button', name='Approve').click()
+    await expect(page.locator('.items')).to_contain_text('No pending worldlines.')
+
+    [public] = await page.evaluate("fetch('../api/worldlines').then(r => r.json())")
+    assert public['birth']['until'] == '2006'
+    assert [c['from'] for c in public['chapters']] == ['2006', '2010-07-01']
+    assert errors == []

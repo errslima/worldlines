@@ -1,71 +1,215 @@
 # The worldlines project
 
-Live at <https://1f517.com/worldlines/>. People add their worldline, the path they have
-taken through space and time: where and when they were born, then each place they have
-lived with from/until dates. Worldlines are anonymous and drawn in a space-time cube
-(map on the floor, time running upward).
+Live at <https://1f517.com/worldlines/>.
 
-## What is here
+A worldline is the path a person takes through space and time. People add theirs (where and
+when they were born, and every place they have lived since) anonymously. The site draws them
+in a space-time cube: a map on the floor, with time running upward.
 
-- `server.py`: aiohttp app. Serves the pages in `static/`, place search, submissions and
-  the public list of approved worldlines.
-- `worldline.py`: validation. Dates are a year (`1998`) or an exact date (`1998-05-17`);
-  "until now" is `null`. Places carry a label, coordinates and a precision (`address` or `city`).
-- `places.py`: place search through [Photon](https://photon.komoot.io/) (open source, OpenStreetMap
-  data). Requests go through this server, so browsers only talk to 1f517.com. Results are cached
-  for a day and upstream calls are capped at 5 per second. Regions and countries are filtered out.
-- `store.py`: SQLite. Each worldline has a public ID and the SHA-256 of its secret claim code.
-- `admin.py`: password-protected moderation queue at `/admin/`.
-- `static/`: pages and assets, no build step. `assets/cube.js` draws the cube on a canvas.
+This README is the project's source of truth for requirements and decisions. Keep it current
+when something changes.
 
-## Anonymous worldlines and claim codes
+## Status
 
-A submission returns a **public ID** (10 characters, e.g. `2fqg6ahndk`) and a **secret claim
-code** (`wl-xxxx-xxxx-xxxx-xxxx-xxxx`, 100 random bits). The visitor can copy the code or download
-it as a text file. Only its hash is stored. Later it will let people link their worldline to an
-account (Google or email and password, not built yet). A lost code cannot be recovered.
+| Area | State |
+| --- | --- |
+| Front page: header, "Add my worldline" button, rotating demo cube | Live |
+| Add page: birth stay, other stays, address search, live preview | Live |
+| Anonymous submission: public ID and secret claim code (copy, download) | Live |
+| Moderation queue and password-protected admin page | Live |
+| Front page as a world map with real worldlines | **Next.** Approach agreed, not built |
+| Email the claim code to myself | Deferred |
+| Link a worldline to an identity: Google login, or email and password | Deferred |
 
-## Moderation
+## Requirements
 
-New worldlines are `pending` and only `approved` ones are returned by `GET /api/worldlines`.
-The admin page lists pending, approved and rejected worldlines with OpenStreetMap links for
-each place. Login is password-only and disabled until a password is set:
+### Front page (`/`)
 
-    ./deploy/set-admin-password.sh
+- A header reading **"The worldlines project"** top left, and an **"Add my worldline"**
+  button top right that links to the add page.
+- Apart from the header, only the rotating space-time cube animation: no other text and no
+  link back to the 1f517 projects index.
+- Currently it shows three demo worldlines (`static/assets/home.js`).
+- **Next:** replace the demo with a world map that **automatically centres on the places where
+  worldlines exist** (zooming out as they spread), showing approved worldlines with a rotating
+  space-time-cube animation like the placeholder. Agreed approach:
+  - [MapLibre GL JS](https://maplibre.org/) (open source) with OpenStreetMap-based vector tiles
+    from [OpenFreeMap](https://openfreemap.org/) (free, no key). Self-hosted Protomaps is the
+    fallback. The map's colours and theme must be customisable through the style JSON and
+    match the site's light and dark tokens.
+  - [deck.gl](https://deck.gl/) for the 3D worldlines (`[lon, lat, time-as-altitude]` paths) over
+    the tilted, slowly rotating map.
+  - Plain OSM raster tiles (`tile.openstreetmap.org`) are ruled out: they can't be restyled and
+    their usage policy is restrictive.
+  - Libraries are self-hosted under `static/assets/vendor/` (no CDNs, see Constraints). The CSP
+    must then allow the tile host in `connect-src`/`img-src` and `blob:` workers.
 
-This prompts for the password on the VPS and stores its scrypt hash in
-`/etc/worldlines/worldlines.env`. The password is never in this repository.
+### Add page (`/add/`)
 
-Submissions are limited to 5 per IP per hour and 300 per day in total, and place searches to
-60 per IP per minute. A hidden honeypot field rejects simple bots.
+1. **Birth stay first:** birth date, birth place, and **moved out** (when they left the birth
+   place), or "Still living there".
+2. **Other places:** any number of stays, each with an address or city, **from**, and
+   **until**, or "Until now". Zero other places is valid.
+3. **Dates:** every date is either just a **year** or an **exact date** ("Exact date" /
+   "Year only" toggle per field). Years from 1880 up to today.
+4. **Any order, overlaps allowed:** stays may be entered in any order and may overlap, so people
+   can add holidays, studies abroad or second homes. The worldline works out where the line goes
+   (see Path rules); the entry order never matters.
+5. **Place field:** a text box where the visitor starts typing an address or city and picks a
+   suggested real-world place. Only a chosen suggestion counts. **Address-level precision is the
+   goal; city level is accepted too.** Regions and countries are not.
+6. **Conveniences:** place 1 starts where the birth stay ended, and each added place starts
+   where the previous one ended, until the visitor edits it. A place row the visitor never
+   touched is ignored. Errors name the field, and the marks clear as the visitor fixes them.
+7. **Preview:** a small cube next to the form draws the visitor's worldline live.
+8. **Bots:** a hidden honeypot field (`website`) must stay empty.
+
+### Path rules (where the line goes)
+
+Implemented once in `static/assets/worldline.js` (`WorldlinePath.path`). The preview uses it,
+and the map must use it too.
+
+- Each stay covers a span. A year covers the whole year, an exact date covers that day,
+  "until now" runs to today, and a stay with no end yet is a single moment.
+- At any moment the person is at the stay that **started most recently** among those covering
+  that moment. Ties go to the **shorter** stay, then to the one entered later.
+  - A holiday inside a longer stay pulls the line away and back.
+  - When two homes overlap ("until 2006" then "from 2006"), the line moves to the newer one as
+    soon as it starts.
+- Moments no stay covers are travel or unknown: the line runs straight from one stay to the
+  next.
+- Moving between stays at the same moment is drawn as a horizontal jump at that time.
+- Output: stops `[years, place]` sorted by time, with years as fractions (`2006.5` is mid 2006).
+
+### Anonymity and claim codes
+
+- Submissions are anonymous: no name, email or account.
+- The response gives a **public ID** (10 characters, Crockford base32, e.g. `2fqg6ahndk`) and a
+  **secret claim code** (`wl-xxxx-xxxx-xxxx-xxxx-xxxx`, 100 random bits).
+- The code is shown once, with exactly two options for now: **Copy** and **Download as text
+  file**. The page warns before leaving if neither was used.
+- Only the SHA-256 of the code is stored. A lost code cannot be recovered.
+- **Deferred:**
+  - "Email it to myself" (needs an email provider).
+  - Claiming: link a worldline to an identity by logging in with **Google** or creating an
+    account with **email and password**, then entering the claim code.
+  - Editing or deleting with the code.
+
+### Moderation
+
+- New worldlines are `pending`. Only `approved` ones are public (`GET /api/worldlines`).
+- `/admin/` is a password-only login for the owner, who sets the password themselves:
+  `./deploy/set-admin-password.sh` prompts on the VPS and stores a scrypt hash in
+  `/etc/worldlines/worldlines.env`. No password or hash is in the repo.
+- The admin page has Pending, Approved and Rejected tabs. Each card shows the birth date and
+  every stay with dates and an OpenStreetMap link. Actions: Approve, Reject, Back to pending.
+- Sessions last 8 hours (in memory, so a restart logs out). There are 5 failed logins per IP
+  per 15 minutes.
+
+### Limits
+
+- Submissions: 5 per IP per hour, 300 per day in total.
+- Place search: 60 per IP per minute, and at most 5 upstream Photon calls per second.
+- Request body: 64 KB. At most 100 other places.
+
+## Constraints and conventions
+
+- **Same-origin only:** the app's CSP is `default-src 'none'; script-src 'self'; style-src 'self';
+  img-src 'self' data:; connect-src 'self'`. No CDNs, inline scripts or inline styles. Third-party
+  services (Photon) are proxied through the server, so browsers only talk to 1f517.com.
+- **Prefix-agnostic:** Caddy strips `/worldlines`, so the app runs at `/`. All links, fetches
+  and redirects are **relative** (`add/`, `../api/`). Only the admin cookie path uses
+  `WORLDLINES_BASE_PATH`.
+- **No build step:** plain HTML, CSS and vanilla JS in `static/`, served by the app.
+  `cube.js` (canvas drawing) has no dependencies.
+- **Style:** system font, colour tokens on `:root` with a dark-mode override, phone-friendly
+  (no horizontal scroll at 390 px), accessible (labels, combobox/listbox roles, keyboard
+  support, focus rings).
+- **Public repository likely:** never commit secrets, data or the database.
+- **Privacy precision:** the owner chose address-level precision. It is stored as entered and
+  shown in the admin view. How precise the public map should be has not been discussed.
+
+## Data
+
+SQLite table `worldlines` (`store.py`): `id`, `claim_hash`, `status`
+(`pending`/`approved`/`rejected`), `birth` (JSON), `chapters` (JSON), `created_at`,
+`reviewed_at`. Stays are stored as entered, with chapters sorted by start, and the path is
+derived on the client.
+
+```json
+{
+  "birth": {
+    "date": "1988-04-12",
+    "until": "2006",
+    "place": {"label": "Porto, Portugal", "lat": 41.15, "lon": -8.61, "precision": "city", "osm": "R3372453"}
+  },
+  "chapters": [
+    {"from": "2006", "to": null, "place": {"label": "Oranienstraße 25, 10999 Berlin, Germany", "lat": 52.5, "lon": 13.42, "precision": "address", "osm": "N867751965"}},
+    {"from": "2010-07-01", "to": "2010-07-14", "place": {"label": "Praia da Rocha, Portimão, Portugal", "lat": 37.12, "lon": -8.54, "precision": "address", "osm": null}}
+  ]
+}
+```
+
+`until`/`to` of `null` means "until now". `osm` is the OpenStreetMap object (`N`ode, `W`ay or
+`R`elation plus its id) when known.
 
 ## API
 
 | Method | Path | |
 | --- | --- | --- |
-| GET | `/api/places?q=…&lang=en` | Up to 6 address/city suggestions |
-| POST | `/api/worldlines` | Submit; returns `{id, claim_code, status}`. Requires same-origin `Origin`. |
-| GET | `/api/worldlines` | Approved worldlines |
-| GET | `/api/health` | Liveness |
+| GET | `api/places?q=…&lang=en` | Up to 6 address/city suggestions `{label, lat, lon, precision, osm}` (min. 3 characters) |
+| POST | `api/worldlines` | Submit `{birth, chapters, website}`; returns `201 {id, claim_code, status}`. Needs a same-origin `Origin` header. |
+| GET | `api/worldlines` | Approved worldlines `[{id, birth, chapters}]` |
+| GET | `api/health` | Liveness |
+| POST | `admin/api/login`, `admin/api/logout` | Admin session cookie |
+| GET | `admin/api/worldlines?status=pending` | `{items, counts}` (admin) |
+| POST | `admin/api/worldlines/{id}` | `{status}`: approve, reject or reset (admin) |
+
+## Code map
+
+- `server.py`: app factory (`create_app`), pages, place search, submissions, rate limits,
+  security headers.
+- `worldline.py`: server-side validation (`clean`).
+- `places.py`: [Photon](https://photon.komoot.io/) client (komoot's open-source geocoder over
+  OpenStreetMap data). It filters to address/city results, builds labels and caches for 24 h.
+  The public instance is fair use with no guarantee: self-host Photon or use a paid hosted
+  option if traffic grows. Nominatim's public instance forbids autocomplete.
+- `store.py`: SQLite storage. `admin.py`: login and moderation routes.
+- `static/index.html`, `add.html`, `admin.html`, `admin-login.html`: the pages.
+- `static/assets/`:
+  - `cube.js` (`WorldlineCube(canvas, lines)`)
+  - `worldline.js` (path rules)
+  - `add.js`, `admin.js`, `admin-login.js`, `home.js`, `style.css`
+- `tests/test_app.py`: API, validation and moderation tests.
+- `tests/test_browser.py`: Playwright tests for the path rules and the full add → moderate flow.
+- `deploy/`: systemd unit, deploy script, admin-password script, pinned `requirements.txt`.
 
 ## Development
 
     uv sync
+    uv run playwright install chromium-headless-shell   # once, for tests/test_browser.py
     uv run pytest
-    uv run python server.py          # http://127.0.0.1:8777/
+    uv run python server.py                              # http://127.0.0.1:8777/
 
-Set `WORLDLINES_ADMIN_PASSWORD_HASH` (from `admin.password_hash`) to try the admin page locally.
+Place search calls the real Photon when you run locally. Tests use a fake. To try the admin
+page locally, set `WORLDLINES_ADMIN_PASSWORD_HASH` to the output of
+`uv run python -c 'from admin import password_hash; print(password_hash("…"))'`.
 
 ## Deployment
 
-    ./deploy/deploy.sh
+    ./deploy/deploy.sh                 # rsync to the VPS, install, restart, health check
+    ./deploy/set-admin-password.sh     # set or change the admin password (interactive)
 
-This rsyncs the repo to `/srv/worldlines` on the VPS, installs `deploy/requirements.txt` into
-`/srv/worldlines/.venv` and restarts the `worldlines` systemd service. The service runs on
-127.0.0.1:8777 as a dynamic user, and its database is `/var/lib/worldlines/worldlines.sqlite3`.
-After changing dependencies, regenerate the requirements with
-`uv export --no-dev --no-hashes --no-emit-project --format requirements-txt -o deploy/requirements.txt`.
-
-Caddy (in the 1f517 repo's `deploy/Caddyfile`) proxies `/worldlines/*` to the service with the
-prefix stripped and sets `X-Worldlines-Client-IP`. The app uses relative URLs and redirects, and
-`WORLDLINES_BASE_PATH=/worldlines` scopes the admin cookie.
+- **VPS:** `ubuntu@54.37.204.161`, SSH key `~/.ssh/qoc_vps_ed25519`. Code in `/srv/worldlines`,
+  venv in `/srv/worldlines/.venv`.
+- **Service:** systemd `worldlines` on `127.0.0.1:8777`, running as a dynamic user. Database at
+  `/var/lib/worldlines/worldlines.sqlite3`, secrets in `/etc/worldlines/worldlines.env`.
+- **Dependencies:** after changing them, regenerate the requirements with
+  `uv export --no-dev --no-hashes --no-emit-project --format requirements-txt -o deploy/requirements.txt`.
+- **Caddy:** the route lives in the **1f517 repo's** `deploy/Caddyfile` (`handle_path /worldlines/*`
+  → `reverse_proxy 127.0.0.1:8777` with `header_up X-Worldlines-Client-IP {remote_host}`, plus a
+  `/worldlines` → `/worldlines/` redirect).
+- **Shared Caddyfile:** the VPS hosts other 1f517 projects behind the same Caddyfile, and the
+  Quorum deploy (`deploy.sh prod` in the 1f517 repo) copies that repo's Caddyfile over
+  `/etc/caddy/Caddyfile`. So routing changes must be committed **and pushed** there, or they
+  will be lost. Back up `/etc/caddy/Caddyfile` and run `caddy validate` before reloading.
