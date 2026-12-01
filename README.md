@@ -72,16 +72,19 @@ when something changes.
     above the plane. Once the plane rises past a completed worldline's end, its glowing present
     point turns off while its past path remains below the plane (with its name at its top end when
     zoomed in or hovered).
-  - **Solid lines:** worldlines are shaded as lit tubes and the birth nodes as lit beads, with the
-    light from the upper left of the screen (the `SolidShading` deck.gl extension in `map.js`,
-    which shades in the fragment shader and leaves picking alone). Worldlines are thin: about
-    0.3 px at the fitted zoom.
-  - **Real-world scale:** all line widths and marker, bead and bloom sizes are in km, so they grow
+  - **Vector lines:** worldlines and their birth dots are flat strokes in their colour, like
+    vector graphics, with no lighting or highlights; only the gradient around the present (below)
+    shades them (the `SolidShading` deck.gl extension in `map.js`, which shades in the fragment
+    shader and leaves picking alone). Worldlines are thin: about 0.2 px at the fitted zoom and at
+    most 3.5 px. (Until 2026-12-01 they were lit tubes and beads, about 0.3 px.)
+  - **Map lines are hairlines:** borders, coastlines and the world's rim are about 0.1–0.15 px at
+    the fitted zoom and at most 3.6 px (30% of their earlier widths); the graticule is unchanged.
+  - **Real-world scale:** all line widths and marker, dot and bloom sizes are in km, so they grow
     when zooming in and shrink when zooming out, like ink on a map. They are set so the fitted view
     looks as designed, with pixel floors and ceilings so nothing vanishes or swamps the screen.
     The map's lines lie flat on the plane; worldlines face the camera.
   - **The present glows** where each line meets the plane: along a smooth Gaussian in time around
-    the plane (reaching about 5% of the timeline either way), each line and its birth bead are
+    the plane (reaching about 5% of the timeline either way), each line and its birth dot are
     full colour and opaque at the present (lifted towards white in dark mode) and turn darker and
     more transparent towards the past and the future, so the present stands out. The marker is a
     pinpoint (white-hot in dark mode, the line's colour in light mode), at

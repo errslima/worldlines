@@ -106,13 +106,11 @@
   const POINT_PX = [1.4, 3.6];
   const GLOW_MAX_PX = 84;
 
-  // Solid shading by shape: paths become lit tubes (0), circles lit beads (1) or glowing points (2).
-  // Tubes and beads are lit from the upper left of the screen. A path's across-width coordinate
-  // (geometry.uv.x, -1 to 1) is the side of a cylinder, turned to face the light with its
-  // screen-space derivatives; a circle's unit disc is a sphere. A glowing point has a core lifted
-  // towards white by `lift`, fading into its colour, and a soft edge. With `glow`, tubes and beads follow a Gaussian in
-  // altitude around the "now" plane: opaque (and lifted towards white by `lift`) at the present,
-  // darker and more transparent towards the past and the future.
+  // Shading by shape: paths and circles are flat, like vector strokes (0), or glowing points (1). A
+  // glowing point has a core lifted towards white by `lift`, fading into its colour, and a soft
+  // edge. With `glow`, flat strokes follow a Gaussian in altitude around the "now" plane: opaque
+  // (and lifted towards white by `lift`) at the present, darker and more transparent towards the
+  // past and the future.
   const solidModule = {
     name: 'solid',
     fs: `
@@ -138,25 +136,11 @@ layout(std140) uniform solidUniforms {
     'fs:#decl': 'in float solid_z;',
     'fs:DECKGL_FILTER_COLOR': `
   if (picking.isActive < 0.5) {
-    if (solid.shape > 1.5) {
+    if (solid.shape > 0.5) {
       float r = length(geometry.uv);
       color.rgb = mix(mix(color.rgb, vec3(1.0), solid.lift), color.rgb, smoothstep(0.08, 0.5, r));
       color.a *= 1.0 - smoothstep(0.72, 1.0, r);
     } else {
-      vec3 normal;
-      if (solid.shape > 0.5) {
-        vec2 p = geometry.uv;
-        normal = vec3(p, sqrt(max(0.0, 1.0 - dot(p, p))));
-      } else {
-        float u = clamp(geometry.uv.x, -1.0, 1.0);
-        vec2 across = vec2(dFdx(geometry.uv.x), dFdy(geometry.uv.x));
-        across = dot(across, across) > 0.0 ? normalize(across) : vec2(1.0, 0.0);
-        normal = vec3(across * u, sqrt(1.0 - u * u));
-      }
-      vec3 light = normalize(vec3(-0.5, 0.6, 0.75));
-      float diffuse = max(dot(normal, light), 0.0);
-      float specular = pow(max(dot(normal, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0), 24.0);
-      color.rgb = color.rgb * (0.5 + 0.62 * diffuse) + 0.22 * specular;
       float d = (solid_z - solid.presentZ) / solid.reach;
       float near = exp(-2.3 * d * d);
       vec3 graded = mix(color.rgb * solid.farRgb, mix(color.rgb, vec3(1.0), solid.lift), near);
@@ -166,7 +150,7 @@ layout(std140) uniform solidUniforms {
   }
 `,
   };
-  const SHAPES = { tube: 0, bead: 1, point: 2 };
+  const SHAPES = { flat: 0, point: 1 };
   class SolidShading extends deck.LayerExtension {
     getShaders() {
       return { modules: [solidModule], inject: SOLID_INJECT };
@@ -187,7 +171,7 @@ layout(std140) uniform solidUniforms {
   }
   SolidShading.extensionName = 'SolidShading';
   SolidShading.defaultProps = {
-    solidShape: 'tube', solidPresentZ: 0, solidReach: 1, solidGlow: 0, solidLift: 0,
+    solidShape: 'flat', solidPresentZ: 0, solidReach: 1, solidGlow: 0, solidLift: 0,
     solidFarRgb: .82, solidFarAlpha: .92, solidNearAlpha: 4.5,
   };
   const solid = new SolidShading();
@@ -454,7 +438,7 @@ layout(std140) uniform solidUniforms {
       const f = focus(index);
       return f > 0 ? focused : f < 0 ? dimmed : normal;
     };
-    // Worldlines are shaded tubes facing the camera; the map's lines lie flat on the plane like ink.
+    // Worldlines are flat strokes facing the camera; the map's lines lie flat on the plane like ink.
     const gradient = {
       extensions: [solid], solidPresentZ: planeZ, solidReach: GRADIENT_REACH * heightKm, solidGlow: 1,
       solidLift: dark ? .75 : .04,
@@ -462,11 +446,11 @@ layout(std140) uniform solidUniforms {
       solidFarAlpha: dark ? .92 : 1.45,
       solidNearAlpha: 4.5,
     };
-    const tubes = {
-      widthUnits: 'common', widthMinPixels: .15, widthMaxPixels: 5, capRounded: true, jointRounded: true, billboard: true,
+    const strokes = {
+      widthUnits: 'common', widthMinPixels: .15, widthMaxPixels: 3.5, capRounded: true, jointRounded: true, billboard: true,
       ...gradient,
     };
-    const ink = { widthUnits: 'common', widthMinPixels: .15, widthMaxPixels: 12, capRounded: true, jointRounded: true, billboard: false };
+    const ink = { widthUnits: 'common', widthMinPixels: .15, widthMaxPixels: 3.6, capRounded: true, jointRounded: true, billboard: false };
     const triggers = {
       getColor: `${theme}:${hoveredIndex}`,
       getFillColor: `${theme}:${hoveredIndex}`,
@@ -540,11 +524,11 @@ layout(std140) uniform solidUniforms {
     }
 
     return [
-      // Past worldlines and birth beads sit softly beneath the plane (~50% quieter so visual focus
+      // Past worldlines and birth dots sit softly beneath the plane (~50% quieter so visual focus
       // stays on the present and future), darkening away from it.
       new deck.ScatterplotLayer({
         id: 'birth-dots', data: past, getPosition: (d) => d.birth,
-        radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'bead',
+        radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'flat',
         getRadius: (d) => km(focus(d.index) > 0 ? 3.4 : 2.6), radiusMinPixels: 1.2, radiusMaxPixels: 18,
         getFillColor: (d) => [...base(d.index), alphaScale(d.index, 105, 165, 36)],
         ...common,
@@ -552,8 +536,8 @@ layout(std140) uniform solidUniforms {
       new deck.PathLayer({
         id: 'past', data: past, getPath: (d) => d.past,
         getColor: (d) => [...base(d.index), alphaScale(d.index, 118, 175, 40)],
-        getWidth: (d) => km(focus(d.index) > 0 ? .38 : .29),
-        ...tubes, ...common,
+        getWidth: (d) => km(focus(d.index) > 0 ? .27 : .2),
+        ...strokes, ...common,
       }),
 
       // The "now" plane: land writes depth first, and ocean uses depthBias so it never paints
@@ -583,17 +567,17 @@ layout(std140) uniform solidUniforms {
       }),
       new deck.PathLayer({
         id: 'borders', data: world.borders, getPath: (d) => d,
-        getColor: [...tokens.border, dark ? 200 : 210], getWidth: km(.35),
+        getColor: [...tokens.border, dark ? 200 : 210], getWidth: km(.105),
         ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
       new deck.PathLayer({
         id: 'coasts', data: world.coasts, getPath: (d) => d,
-        getColor: [...tokens.coast, dark ? 225 : 235], getWidth: km(.475),
+        getColor: [...tokens.coast, dark ? 225 : 235], getWidth: km(.14),
         ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
       new deck.PathLayer({
         id: 'rim', data: world.rim, getPath: (d) => d,
-        getColor: [...tokens.coast, dark ? 185 : 200], getWidth: km(.5),
+        getColor: [...tokens.coast, dark ? 185 : 200], getWidth: km(.15),
         ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
 
@@ -609,8 +593,8 @@ layout(std140) uniform solidUniforms {
       new deck.PathLayer({
         id: 'future', data: futures, getPath: (d) => d.path,
         getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 168 : 158, 235, 52)],
-        getWidth: (d) => km(focus(d.index) > 0 ? .39 : .3),
-        ...tubes, ...common,
+        getWidth: (d) => km(focus(d.index) > 0 ? .27 : .21),
+        ...strokes, ...common,
       }),
 
       // A pinpoint in a star-like bloom where each line meets the plane.
