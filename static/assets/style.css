@@ -1,7 +1,39 @@
 :root {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  color-scheme: light dark;
+  color-scheme: dark;
   accent-color: var(--focus);
+  --bg: #0b0e14;
+  --bg-glow: #151c28;
+  --bg-edge: #080a0f;
+  --surface: #131720;
+  --field: #191e29;
+  --ink: #edece7;
+  --muted: #9a9ca8;
+  --line: #edece71f;
+  --line-strong: #edece76b;
+  --track: #787d8c;
+  --hover: #edece718;
+  --danger: #f07167;
+  --focus: #5ca9f2;
+  --edge: #edece7;
+  --grid: #edece7;
+  --plane: #445a73;
+  --line-1: #f58851;
+  --line-2: #5ca9f2;
+  --line-3: #47c98e;
+  --line-4: #b589f2;
+  --line-5: #e8be52;
+  --line-6: #f075a2;
+  /* The plane's map (static/assets/map.js): quiet archival tones so the worldlines stand out. */
+  --plane-ocean: #121b27;
+  --plane-land: #1d2330;
+  --plane-border: #3a4458;
+  --plane-coast: #4c6480;
+  --plane-graticule: #243244;
+}
+/* Light mode, chosen in the front page's menu (static/assets/theme.js sets data-theme). */
+:root[data-theme=light] {
+  color-scheme: light;
   --bg: #f4f1ea;
   --bg-glow: #fcfbf7;
   --bg-edge: #e9e4d8;
@@ -30,37 +62,6 @@
   --plane-border: #b8ae9c;
   --plane-coast: #839fb4;
   --plane-graticule: #c2d1dc;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b0e14;
-    --bg-glow: #151c28;
-    --bg-edge: #080a0f;
-    --surface: #131720;
-    --field: #191e29;
-    --ink: #edece7;
-    --muted: #9a9ca8;
-    --line: #edece71f;
-    --line-strong: #edece76b;
-    --track: #787d8c;
-    --hover: #edece718;
-    --danger: #f07167;
-    --focus: #5ca9f2;
-    --edge: #edece7;
-    --grid: #edece7;
-    --plane: #445a73;
-    --line-1: #f58851;
-    --line-2: #5ca9f2;
-    --line-3: #47c98e;
-    --line-4: #b589f2;
-    --line-5: #e8be52;
-    --line-6: #f075a2;
-    --plane-ocean: #121b27;
-    --plane-land: #1d2330;
-    --plane-border: #3a4458;
-    --plane-coast: #4c6480;
-    --plane-graticule: #243244;
-  }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -125,6 +126,19 @@ body.home .bar h1, body.home .bar-links { pointer-events: auto; }
 }
 .menu a:hover, .menu button:hover { background: var(--hover); }
 .menu a:focus-visible, .menu button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.menu hr { width: 100%; margin: .3rem 0; border: 0; border-top: 1px solid var(--line); }
+/* The "Dark mode" switch (static/assets/theme.js): on while the page is dark. */
+.menu .theme-toggle { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.switch {
+  position: relative; flex-shrink: 0; width: 1.9rem; height: 1.1rem; border-radius: 999px;
+  background: var(--track); transition: background .15s ease;
+}
+.switch::after {
+  content: ""; position: absolute; top: .15rem; left: .15rem; width: .8rem; height: .8rem; border-radius: 50%;
+  background: var(--bg); transition: transform .15s ease;
+}
+.theme-toggle[aria-pressed=true] .switch { background: var(--focus); }
+.theme-toggle[aria-pressed=true] .switch::after { transform: translateX(.8rem); }
 
 .filter-pill {
   display: inline-flex; align-items: center; max-width: 13rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

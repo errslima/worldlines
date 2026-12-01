@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark light">
   <meta name="description" content="The worldlines project: paths through space and time, drawn in a space-time cube over a world map.">
   <title>The worldlines project</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 26V10l10-6 10 6v16l-10 4z' fill='none' stroke='%23e08a3c' stroke-width='2'/%3E%3Cpath d='M11 25c0-6 10-6 10-12s-4-6-4-8' fill='none' stroke='%234f9dde' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script src="assets/theme.js"></script>
   <link rel="stylesheet" href="assets/style.css">
 </head>
 <body class="home">
@@ -22,6 +23,8 @@
         <button type="button" id="open-filter" popovertarget="filter">Filter</button>
         <a href="add/">Add my worldline</a>
         <a href="edit/">Edit my worldline</a>
+        <hr>
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-pressed="true">Dark mode<span class="switch" aria-hidden="true"></span></button>
       </div>
       <div class="filter-panel" id="filter" popover aria-label="Filter worldlines">
         <div class="filter-head">

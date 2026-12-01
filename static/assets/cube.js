@@ -4,7 +4,6 @@
 window.WorldlineCube = (canvas, initialLines = []) => {
   const ctx = canvas.getContext('2d');
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const darkScheme = matchMedia('(prefers-color-scheme: dark)');
   const MIN_SWEEP_MS = 12000, HOLD_MS = 2400, RESET_MS = 1200;
   const MAX_YEARS_PER_SECOND = 2, EASE_PEAK = 1.34;
   const IDLE_MS = 2500;
@@ -130,7 +129,7 @@ window.WorldlineCube = (canvas, initialLines = []) => {
 
   function draw() {
     if (!width) return;
-    const dark = darkScheme.matches;
+    const dark = WorldlineTheme.dark;
     centre();
     ctx.clearRect(0, 0, width, height);
     ctx.lineCap = 'round';
@@ -355,7 +354,7 @@ window.WorldlineCube = (canvas, initialLines = []) => {
     turn(...step);
   });
 
-  darkScheme.addEventListener('change', () => { readColors(); draw(); });
+  WorldlineTheme.onChange(() => { readColors(); draw(); });
   reduceMotion.addEventListener('change', () => {
     now = reduceMotion.matches ? 1 : progressAt(elapsed);
     draw();

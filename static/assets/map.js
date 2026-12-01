@@ -54,7 +54,6 @@
   const filterGroups = document.getElementById('filter-groups');
   const filterList = document.getElementById('filter-list');
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.trim().slice(i, i + 2), 16));
   const smoothstep = (u) => u * u * (3 - 2 * u);
@@ -417,7 +416,7 @@ layout(std140) uniform solidUniforms {
 
   function layers(s, h, opacity, time) {
     const { lines, heightKm } = scene;
-    const dark = darkScheme.matches;
+    const dark = WorldlineTheme.dark;
     const lift = h - s;
     const planeZ = h * heightKm;
     const at = (p) => [p.x, p.y, (p.t + lift) * heightKm];
@@ -782,7 +781,7 @@ layout(std140) uniform solidUniforms {
     }
   }
 
-  darkScheme.addEventListener('change', () => {
+  WorldlineTheme.onChange(() => {
     tokens = readTokens();
     theme += 1;
     requestRender();

@@ -33,7 +33,13 @@ when something changes.
   top left, with a round **menu button** (hamburger icon, a cross while open) top right (plus an
   active-filter pill beside it whenever a filter is set). It opens
   a small popover (the native `popover` attribute, closed by Esc or a tap outside) with **"Filter"**,
-  **"Add my worldline"** and **"Edit my worldline"**.
+  **"Add my worldline"**, **"Edit my worldline"** and, below a divider, a **"Dark mode"** switch.
+- **Dark by default:** every page is dark, whatever the device prefers. The menu's "Dark mode"
+  switch (`aria-pressed`) turns light mode on or off for the whole site, remembered per browser in
+  `localStorage` (`worldlines-theme`). `static/assets/theme.js`, loaded in each page's `<head>`
+  before the stylesheet (the CSP allows no inline scripts), sets `data-theme` on `<html>` before
+  the first paint, so there is no flash of the other theme; the map and the add page's preview
+  redraw when it changes, and a page restored by Back picks up a change made elsewhere.
   - **Filter popover:** opens from **"Filter"** (or the active-filter pill). Has a **"Clear
     selection"** reset button, a search box, **additive group toggle chips** (`GET /api/groups`,
     defined by the owner in `/admin/`), and **additive checkboxes** for individual worldlines (each
@@ -276,7 +282,8 @@ and the map must use it too.
   `WORLDLINES_BASE_PATH`.
 - **No build step:** plain HTML, CSS and vanilla JS in `static/`, served by the app.
   `cube.js` (canvas drawing) has no dependencies.
-- **Style:** system font, colour tokens on `:root` with a dark-mode override, phone-friendly
+- **Style:** system font, dark colour tokens on `:root` with a light set under
+  `:root[data-theme=light]`, phone-friendly
   (no horizontal scroll at 390 px), accessible (labels, combobox/listbox roles, keyboard
   support, focus rings).
 - **Public repository likely:** never commit secrets, data or the database.

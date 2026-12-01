@@ -427,3 +427,34 @@ async def test_speed_buttons_play_at_chosen_speed(site, browser):
     await expect(double).to_have_attribute('aria-pressed', 'false')
     await expect(page.locator('#play-pause')).to_have_attribute('aria-label', 'Pause animation')
     assert errors == []
+
+
+async def test_dark_by_default_with_light_mode_in_the_menu(site, browser):
+    # Dark even when the device prefers light; the menu's switch picks light and it is remembered.
+    context = await browser.new_context(color_scheme='light', reduced_motion='reduce')
+    page = await context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    await page.goto(site)
+    bg = 'getComputedStyle(document.body).backgroundColor'
+    assert await page.locator('html').get_attribute('data-theme') == 'dark'
+    assert await page.evaluate(bg) == 'rgb(11, 14, 20)'
+
+    await page.get_by_role('button', name='Menu').click()
+    switch = page.get_by_role('button', name='Dark mode')
+    await expect(switch).to_have_attribute('aria-pressed', 'true')
+    await switch.click()
+    await expect(switch).to_have_attribute('aria-pressed', 'false')
+    await expect(page.locator('html')).to_have_attribute('data-theme', 'light')
+    assert await page.evaluate(bg) == 'rgb(244, 241, 234)'
+
+    await page.reload()
+    await expect(page.locator('html')).to_have_attribute('data-theme', 'light')
+    await page.goto(site + 'add/')
+    await expect(page.locator('html')).to_have_attribute('data-theme', 'light')
+
+    await page.goto(site)
+    await page.get_by_role('button', name='Menu').click()
+    await page.get_by_role('button', name='Dark mode').click()
+    await expect(page.locator('html')).to_have_attribute('data-theme', 'dark')
+    assert errors == []
