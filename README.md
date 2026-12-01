@@ -80,6 +80,16 @@ when something changes.
     a soft past, dimmed further by the map, under a clear future.) Once the plane rises past a completed worldline's end, its glowing present
     point turns off while its past path remains below the plane (with its name at its top end when
     zoomed in or hovered).
+  - **Frosted-glass prototype (`?glass=1`, opt-in, being evaluated):** the map as real frosted
+    glass over the past, with blur that grows with depth. Three extra canvases sit under the main
+    one: the map's fills, then the past more than 16% of the time axis below the plane (strong
+    blur), then 5–16% below (light blur); the past just below the plane stays sharp on the main
+    canvas, with the map's lines over it. Bands fade into each other (a depth band in the
+    `SolidShading` extension), blurs are CSS `filter: blur()` set each frame from the band's depth
+    on screen (0.018 px per px, at most 5 px), and blurred bands draw wider lines (1.6× and 2.4×)
+    so they keep their light. Blurred canvases render at fewer pixels. Without the switch the map
+    is unchanged. (An earlier fake frost with haze and tint and no blur was reverted on
+    2026-12-01.)
   - **Vector lines:** worldlines and their birth dots are flat strokes in their colour, like
     vector graphics, with no lighting or highlights; only the gradient around the present (below)
     shades them (the `SolidShading` deck.gl extension in `map.js`, which shades in the fragment

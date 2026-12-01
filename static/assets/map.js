@@ -109,7 +109,8 @@
   // glowing point has a core lifted towards white by `lift`, fading into its colour, and a soft
   // edge. With `glow`, flat strokes follow a Gaussian in altitude around the "now" plane: opaque
   // (and lifted towards white by `lift`) at the present, darker and more transparent towards the
-  // past and the future.
+  // past and the future. With a band (bandLow to bandHigh, in km of altitude, with soft edges of
+  // bandSoft), flat strokes only show inside it, for the depth bands of the frosted-glass prototype.
   const solidModule = {
     name: 'solid',
     fs: `
@@ -122,11 +123,15 @@ layout(std140) uniform solidUniforms {
   float farRgb;
   float farAlpha;
   float nearAlpha;
+  float bandLow;
+  float bandHigh;
+  float bandSoft;
 } solid;
 `,
     uniformTypes: {
       shape: 'f32', presentZ: 'f32', reach: 'f32', glow: 'f32', lift: 'f32',
       farRgb: 'f32', farAlpha: 'f32', nearAlpha: 'f32',
+      bandLow: 'f32', bandHigh: 'f32', bandSoft: 'f32',
     },
   };
   const SOLID_INJECT = {
@@ -140,6 +145,8 @@ layout(std140) uniform solidUniforms {
       color.rgb = mix(mix(color.rgb, vec3(1.0), solid.lift), color.rgb, smoothstep(0.08, 0.5, r));
       color.a *= 1.0 - smoothstep(0.72, 1.0, r);
     } else {
+      color.a *= smoothstep(solid.bandLow - solid.bandSoft, solid.bandLow + solid.bandSoft, solid_z)
+        * (1.0 - smoothstep(solid.bandHigh - solid.bandSoft, solid.bandHigh + solid.bandSoft, solid_z));
       float d = (solid_z - solid.presentZ) / solid.reach;
       float near = exp(-2.3 * d * d);
       vec3 graded = mix(color.rgb * solid.farRgb, mix(color.rgb, vec3(1.0), solid.lift), near);
@@ -158,12 +165,13 @@ layout(std140) uniform solidUniforms {
     draw() {
       const {
         solidShape, solidPresentZ, solidReach, solidGlow, solidLift,
-        solidFarRgb, solidFarAlpha, solidNearAlpha,
+        solidFarRgb, solidFarAlpha, solidNearAlpha, solidBandLow, solidBandHigh, solidBandSoft,
       } = this.props;
       this.setShaderModuleProps({
         solid: {
           shape: SHAPES[solidShape], presentZ: solidPresentZ, reach: solidReach, glow: solidGlow, lift: solidLift,
           farRgb: solidFarRgb, farAlpha: solidFarAlpha, nearAlpha: solidNearAlpha,
+          bandLow: solidBandLow, bandHigh: solidBandHigh, bandSoft: solidBandSoft,
         },
       });
     }
@@ -172,6 +180,7 @@ layout(std140) uniform solidUniforms {
   SolidShading.defaultProps = {
     solidShape: 'flat', solidPresentZ: 0, solidReach: 1, solidGlow: 0, solidLift: 0,
     solidFarRgb: .82, solidFarAlpha: .92, solidNearAlpha: 4.5,
+    solidBandLow: -1e9, solidBandHigh: 1e9, solidBandSoft: 1,
   };
   const solid = new SolidShading();
 
@@ -321,6 +330,34 @@ layout(std140) uniform solidUniforms {
   const picked = (info) => scene.ids[pickedIndex(info)] || null;
   let hoveredIndex = -1;
 
+  // Prototype (?glass=1): the map as real frosted glass. The past is split by depth below the plane
+  // over canvases beneath the main one: the map's fills at the bottom, then the deep past under a
+  // strong blur, then the middle past under a light blur, while the past just below the plane stays
+  // sharp on the main canvas. The bands fade into each other, and each blur follows the band's depth
+  // on screen (so it grows with the zoom): the further below the glass, the blurrier.
+  const GLASS = new URLSearchParams(location.search).has('glass');
+  const GLASS_EDGES = [.05, .16];  // band edges below the plane, as shares of the time axis
+  const GLASS_SOFT = .025;
+  const GLASS_DEPTH = { mid: .105, deep: .3 };  // each band's typical depth, for its blur
+  const GLASS_BLUR = .018;  // blur in px per px of depth on screen
+  const GLASS_MAX_BLUR = 5;
+  // Blurring spreads a thin line's light thin, so the blurred bands draw wider lines.
+  const GLASS_WIDEN = { mid: 1.6, deep: 2.4 };
+  const glass = {};
+  if (GLASS) {
+    // Blurred canvases need few pixels.
+    for (const [name, pixels] of [['fills', true], ['deep', .6], ['mid', 1]]) {
+      const canvas = document.createElement('canvas');
+      canvas.className = 'glass';
+      container.append(canvas);
+      glass[name] = { canvas, deck: new deck.Deck({ canvas, views: view, viewState, controller: false, useDevicePixels: pixels, layers: [] }) };
+    }
+  }
+  function showViewState() {
+    deckgl.setProps({ viewState });
+    for (const { deck: layer } of Object.values(glass)) layer.setProps({ viewState });
+  }
+
   const deckgl = new deck.Deck({
     parent: container,
     views: view,
@@ -328,7 +365,7 @@ layout(std140) uniform solidUniforms {
     controller: { type: MapController, inertia: true },
     onViewStateChange: ({ viewState: next }) => {
       viewState = next;
-      deckgl.setProps({ viewState });
+      showViewState();
       requestRender();
     },
     pickingRadius: 8,
@@ -388,7 +425,7 @@ layout(std140) uniform solidUniforms {
     kmPerPx = 2 ** -low;
     // Zooming stays between a little wider than the fit and street level.
     viewState = { ...viewState, target, zoom: low, rotationX: TILT, minZoom: low - 3, maxZoom: low + 12 };
-    deckgl.setProps({ viewState });
+    showViewState();
     requestRender();
   }
 
@@ -511,7 +548,7 @@ layout(std140) uniform solidUniforms {
       });
     }
 
-    return [
+    const fills = [
       // The "now" plane: land writes depth first, and ocean uses depthBias so it never paints
       // over land (preventing double-alpha occlusion over continents while filling lake holes).
       new deck.SolidPolygonLayer({
@@ -532,23 +569,29 @@ layout(std140) uniform solidUniforms {
         ...planeStatic,
         parameters: NO_DEPTH,
       })] : []),
-      // Past worldlines and birth dots are bright beneath the plane, so each line seems to grow as the
-      // plane rises; they darken away from the present. They are drawn after the map's fills, which
-      // would hide most of them, but under its graticule, borders and coastlines.
+    ];
+
+    // Past worldlines and birth dots are bright beneath the plane, so each line seems to grow as the
+    // plane rises; they darken away from the present. They are drawn after the map's fills, which
+    // would hide most of them, but under its graticule, borders and coastlines. `band` limits them to
+    // a range of depth (picking ignores it), and `widen` thickens them.
+    const pastLayers = (suffix, band, pickable, widen = 1) => [
       new deck.ScatterplotLayer({
-        id: 'birth-dots', data: past, getPosition: (d) => d.birth,
-        radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'flat',
+        id: `birth-dots${suffix}`, data: past, getPosition: (d) => d.birth,
+        radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'flat', ...band,
         getRadius: (d) => km(focus(d.index) > 0 ? 3.4 : 2.6), radiusMinPixels: 1.2, radiusMaxPixels: 18,
         getFillColor: (d) => [...base(d.index), alphaScale(d.index, 235, 255, 50)],
-        ...common,
+        ...common, pickable: pickable && common.pickable,
       }),
       new deck.PathLayer({
-        id: 'past', data: past, getPath: (d) => d.past,
+        id: `past${suffix}`, data: past, getPath: (d) => d.past,
         getColor: (d) => [...base(d.index), alphaScale(d.index, 245, 255, 55)],
-        getWidth: (d) => km(focus(d.index) > 0 ? .3 : .23),
-        ...strokes, ...common,
+        getWidth: (d) => km((focus(d.index) > 0 ? .3 : .23) * widen),
+        ...strokes, widthMaxPixels: strokes.widthMaxPixels * widen, ...band, ...common, pickable: pickable && common.pickable,
       }),
+    ];
 
+    const rest = [
       new deck.PathLayer({
         id: 'graticule', data: world.graticule, getPath: (d) => d,
         getColor: [...tokens.graticule, dark ? 65 : 58], getWidth: km(.3),
@@ -621,6 +664,16 @@ layout(std140) uniform solidUniforms {
         },
       }),
     ];
+
+    if (!GLASS) return { main: [...fills, ...pastLayers('', {}, true), ...rest] };
+    const [near, far] = GLASS_EDGES.map((edge) => planeZ - edge * heightKm);
+    const soft = GLASS_SOFT * heightKm;
+    return {
+      fills,
+      deep: pastLayers('-deep', { solidBandHigh: far, solidBandSoft: soft }, false, GLASS_WIDEN.deep),
+      mid: pastLayers('-mid', { solidBandLow: far, solidBandHigh: near, solidBandSoft: soft }, false, GLASS_WIDEN.mid),
+      main: [...pastLayers('', { solidBandLow: near, solidBandSoft: soft }, true), ...rest],
+    };
   }
 
   // Smooth auto-orbit that pauses during interaction, line hover or "Keep the map still".
@@ -775,7 +828,16 @@ layout(std140) uniform solidUniforms {
     if (yearText !== shownYear) yearLabel.textContent = shownYear = yearText;
     syncScrubber(s, yearText);
 
-    deckgl.setProps({ viewState, layers: layers(s, h, introOpacity, time) });
+    const drawn = layers(s, h, introOpacity, time);
+    deckgl.setProps({ viewState, layers: drawn.main });
+    if (GLASS) {
+      for (const name of ['fills', 'deep', 'mid']) glass[name].deck.setProps({ viewState, layers: drawn[name] });
+      for (const name of ['deep', 'mid']) {
+        const blur = Math.min(GLASS_MAX_BLUR, GLASS_BLUR * GLASS_DEPTH[name] * scene.heightKm * 2 ** viewState.zoom);
+        const filter = `blur(${blur.toFixed(1)}px)`;
+        if (glass[name].canvas.style.filter !== filter) glass[name].canvas.style.filter = filter;
+      }
+    }
 
     if (animating || intro < 1 || aligningNorth || orbitRate > .002 || Math.abs(targetStill - stillness) > .002) {
       rafId = requestAnimationFrame(frame);

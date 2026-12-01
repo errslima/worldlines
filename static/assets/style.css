@@ -213,6 +213,8 @@ body.home .bar h1, body.home .bar-links { pointer-events: auto; }
   display: block; cursor: grab; touch-action: none; outline: none;
 }
 .stage canvas:active, .preview-stage canvas:active { cursor: grabbing; }
+/* The frosted-glass prototype's canvases (?glass=1, map.js) only show; the main canvas takes input. */
+.stage canvas.glass { pointer-events: none; }
 #map {
   position: fixed; inset: 0; z-index: 0;
   background: radial-gradient(ellipse 75% 70% at 50% 52%, var(--bg-glow), var(--bg) 62%, var(--bg-edge) 100%);

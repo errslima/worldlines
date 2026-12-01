@@ -458,3 +458,32 @@ async def test_dark_by_default_with_light_mode_in_the_menu(site, browser):
     await page.get_by_role('button', name='Dark mode').click()
     await expect(page.locator('html')).to_have_attribute('data-theme', 'dark')
     assert errors == []
+
+
+async def test_frosted_glass_prototype_is_opt_in(site, browser):
+    # ?glass=1 draws the past on blurred canvases under the map; without it, one canvas as before.
+    page = await browser.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    await page.goto(site)
+    await page.evaluate('''async (porto) => {
+      await fetch('api/worldlines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ birth: { date: '1950', place: porto, until: null }, chapters: [], website: '' }),
+      });
+    }''', PORTO)
+    await page.goto(site)
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
+    assert await page.locator('#map canvas').count() == 1
+
+    await page.goto(site + '?glass=1')
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
+    await expect(page.locator('#map canvas.glass')).to_have_count(3)
+    await page.wait_for_timeout(500)
+    filters = await page.eval_on_selector_all('#map canvas.glass', 'cs => cs.map((c) => c.style.filter)')
+    assert filters[0] == '' and all(f.startswith('blur(') for f in filters[1:])
+    # The filter keeps the switch in the URL.
+    await page.get_by_role('button', name='Menu').click()
+    assert 'glass=1' in page.url
+    assert errors == []
