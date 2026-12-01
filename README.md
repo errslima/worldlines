@@ -29,7 +29,9 @@ when something changes.
 ### Front page (`/`)
 
 - A translucent header floating over the full-bleed stage, reading **"The worldlines project"**
-  top left, with **"Edit my worldline"** and an **"Add my worldline"** button top right.
+  top left, with a round **menu button** (hamburger icon, a cross while open) top right. It opens
+  a small popover (the native `popover` attribute, closed by Esc or a tap outside) with **"Add my
+  worldline"** and **"Edit my worldline"**.
 - Apart from the header, only the map, the year with its compact timeline scrubber and play/pause
   control, and the **"Keep the map still"** toggle: no other text (the compact attribution aside)
   and no link back to the 1f517 projects index.
@@ -46,16 +48,22 @@ when something changes.
     square around all places with a 28% margin and a ~420 km regional minimum (so single-city
     worldlines still show nearby coastlines and borders), with altitude scaled to 72% of that span.
   - **The plane moves by default:** the camera stays put and the plane sweeps through the lines,
-    from the earliest birth to today. **"Keep the map still"** (a toggle bottom left, remembered
+    from the earliest birth to today. **"Keep the map still"** (a toggle bottom left; on narrow
+    screens and touch devices it sits under the year and scrubber instead, because phone browser
+    toolbars can cover the bottom of the page; remembered
     per browser in `localStorage`) holds the plane at mid-height, slides the worldlines down
     through it instead, smoothly orients the map with North facing upwards, and stops
     auto-rotation. Switching eases over a quarter of a second.
-  - **Lines:** each worldline derives its stops from `WorldlinePath.path` (Path rules below). Stays
+  - **Lines:** each worldline derives its stops from `WorldlinePath.path` (Path rules below) and
+    ends at its last stay (`today` when any stay runs "until now", or its final end date for a
+    completed historical worldline). Stays
     stand vertical with a small birth node at their start (and a faint anchor ring on the plane
     before birth); moves curve smoothly out of vertical along great-circle arcs and ease back to
     vertical at the destination. Past stretches below the plane are drawn softly (~50% dimmer) and
     dimmed further by the map so visual focus stays on the present and the future stretches clipped
-    above the plane.
+    above the plane. Once the plane rises past a completed worldline's end, its glowing present
+    point turns off while its past path remains below the plane (with its name at its top end when
+    zoomed in or hovered).
   - **Solid lines:** worldlines are shaded as lit tubes and the birth nodes as lit beads, with the
     light from the upper left of the screen (the `SolidShading` deck.gl extension in `map.js`,
     which shades in the fragment shader and leaves picking alone). Worldlines are thin: about
@@ -90,8 +98,9 @@ when something changes.
   - **Year label and scrubber:** the year of the present, large, top left of the stage, paired
     (when worldlines exist) with a compact play/pause button and range scrubber between the
     earliest birth year and today.
-  - **Animation:** the plane sweeps with gentle ease-in/out from the earliest birth to today in
-    14.5 s, holds at today for 2.8 s, and glides smoothly back to the start in 1.4 s (never
+  - **Animation:** the plane sweeps with gentle ease-in/out from the start to the end at **at most
+    2 years per second** (taking at least 14.5 s), holds at the end for 2.8 s, and glides smoothly
+    back to the start in 1.4 s (never
     blanking the map or lines). Initial load waits for both the map and worldlines before fading in.
     The view orbits slowly and ramps its speed smoothly after pausing for interaction or line hover.
     With `prefers-reduced-motion` the animation starts paused at today with no idle frame loop,
@@ -99,7 +108,10 @@ when something changes.
   - **Camera and controls:** deck.gl's `OrbitView` around the vertical axis with a narrow 20°
     telephoto `fovy` (keeping vertical stays upright and avoiding wide-angle swelling as the plane
     rises), looking down 34° from the horizon. Dragging orbits, Shift-drag or right-drag pans, and
-    scrolling zooms; it can't tilt below 8°. The zoom is the largest at which the volume's 8
+    scrolling or pinching zooms, from 3 levels wider than the fit to 12 levels closer; it can't
+    tilt below 8°. Pinches have no inertia (`MapController` in `map.js`): deck.gl's pinch inertia
+    divides by the time between the last move and the lift, often 0 ms on phones, which flung
+    the zoom to its limit. The zoom is the largest at which the volume's 8
     corners fit between the header and bottom controls at every bearing.
   - **Coordinates:** Equal Earth x and y in km (on a sphere of 6,371 km), relative to the centre of
     the floor, so precision holds at street level; altitude in the same km. The projection is
@@ -129,7 +141,7 @@ when something changes.
   which reads the ID from the path), showing **only that worldline**. Other lines are hidden.
 - **Zoomed to that line:** the view fits just its places (with the 28% margin and ~420 km regional
   minimum so surrounding coastlines and borders remain visible), and time runs from its birth to
-  today.
+  its end (`today` when still living).
 - The header has the title, the line's **name** (if it has one) after a dot in the line's colour,
   and an **"All worldlines"** button back to the front page. A named line's page title is
   "<name> · The worldlines project".
@@ -192,7 +204,7 @@ and the map must use it too.
 - The code is shown once, with exactly two options for now: **Copy** and **Download as text
   file**. The page warns before leaving if neither was used.
 - Only the SHA-256 of the code is stored. A lost code cannot be recovered.
-- **Editing** (`/edit/`, linked as "Edit my worldline" in the front-page header and from the
+- **Editing** (`/edit/`, linked as "Edit my worldline" in the front-page menu and from the
   claim code on the add page's confirmation screen):
   - The visitor enters their claim code. It is forgiving of pasted spaces, capitals, a missing
     `wl-` and the look-alikes o/i/l.

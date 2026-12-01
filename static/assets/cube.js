@@ -5,9 +5,10 @@ window.WorldlineCube = (canvas, initialLines = []) => {
   const ctx = canvas.getContext('2d');
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const darkScheme = matchMedia('(prefers-color-scheme: dark)');
-  const SWEEP_MS = 12000, HOLD_MS = 2400, RESET_MS = 1200;
-  const CYCLE_MS = SWEEP_MS + HOLD_MS + RESET_MS;
+  const MIN_SWEEP_MS = 12000, HOLD_MS = 2400, RESET_MS = 1200;
+  const MAX_YEARS_PER_SECOND = 2, EASE_PEAK = 1.34;
   const IDLE_MS = 2500;
+  let sweepMs = MIN_SWEEP_MS, cycleMs = MIN_SWEEP_MS + HOLD_MS + RESET_MS;
 
   const smoothstep = (u) => u * u * (3 - 2 * u);
   const easeSweep = (u) => .32 * u + .68 * smoothstep(u);
@@ -15,8 +16,6 @@ window.WorldlineCube = (canvas, initialLines = []) => {
   function curveLine(raw) {
     if (!raw.length) return [];
     const stops = raw.map(([t, x, y]) => [t, x, y]);
-    const last = stops[stops.length - 1];
-    if (last[0] < 1) stops.push([1, last[1], last[2]]);
     if (stops.length === 1) return stops;
 
     const samePlace = (a, b) => Math.hypot(a[1] - b[1], a[2] - b[2]) < 1e-5;
@@ -215,7 +214,7 @@ window.WorldlineCube = (canvas, initialLines = []) => {
         segment(fut);
         ctx.stroke();
       }
-      if (now < line[0][0]) return;
+      if (now < line[0][0] || now > line[line.length - 1][0] + 1e-7) return;
 
       const wake = stretch(line, now - .06, now);
       if (wake && Math.hypot(wake[wake.length - 1][0] - wake[0][0], wake[wake.length - 1][1] - wake[0][1]) > 1e-3) {
@@ -279,10 +278,10 @@ window.WorldlineCube = (canvas, initialLines = []) => {
   }
 
   function progressAt(ms) {
-    const c = ms % CYCLE_MS;
-    if (c < SWEEP_MS) return easeSweep(c / SWEEP_MS);
-    if (c < SWEEP_MS + HOLD_MS) return 1;
-    return 1 - smoothstep((c - SWEEP_MS - HOLD_MS) / RESET_MS);
+    const c = ms % cycleMs;
+    if (c < sweepMs) return easeSweep(c / sweepMs);
+    if (c < sweepMs + HOLD_MS) return 1;
+    return 1 - smoothstep((c - sweepMs - HOLD_MS) / RESET_MS);
   }
 
   function requestRender() {
@@ -310,7 +309,7 @@ window.WorldlineCube = (canvas, initialLines = []) => {
 
     const animating = !reduceMotion.matches;
     if (animating) {
-      elapsed = (elapsed + dt) % CYCLE_MS;
+      elapsed = (elapsed + dt) % cycleMs;
       now = progressAt(elapsed);
     } else {
       now = 1;
@@ -371,6 +370,14 @@ window.WorldlineCube = (canvas, initialLines = []) => {
     setLines(next, nextMeta = null) {
       lines = next.map(curveLine);
       meta = nextMeta;
+      const years = meta ? (meta.years ?? (meta.endYear - meta.startYear)) : 0;
+      const nextSweep = Number.isFinite(years) && years > 0
+        ? Math.max(MIN_SWEEP_MS, years * (EASE_PEAK / MAX_YEARS_PER_SECOND) * 1000)
+        : MIN_SWEEP_MS;
+      const nextCycle = nextSweep + HOLD_MS + RESET_MS;
+      if (nextCycle !== cycleMs) elapsed = (elapsed / cycleMs) * nextCycle;
+      sweepMs = nextSweep;
+      cycleMs = nextCycle;
       draw();
       requestRender();
     },

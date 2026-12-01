@@ -13,8 +13,14 @@
   <header class="bar">
     <h1><a href="./">The worldlines project</a></h1>
     <nav class="bar-links" aria-label="Your worldline">
-      <a class="quiet" href="edit/">Edit my worldline</a>
-      <a class="button" href="add/">Add my worldline</a>
+      <button type="button" class="menu-button" popovertarget="menu" aria-label="Menu">
+        <svg class="icon-menu" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <svg class="icon-close" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <div class="menu" id="menu" popover>
+        <a href="add/">Add my worldline</a>
+        <a href="edit/">Edit my worldline</a>
+      </div>
     </nav>
   </header>
   <main class="stage">
@@ -31,8 +37,8 @@
         <input type="range" class="scrub" id="scrub" min="0" max="1000" step="1" value="1000" aria-label="Present year">
         <span class="bound" id="year-end" aria-hidden="true"></span>
       </div>
+      <button type="button" class="toggle" id="still" aria-pressed="false">Keep the map still</button>
     </div>
-    <button type="button" class="toggle" id="still" aria-pressed="false">Keep the map still</button>
     <p class="attribution">Map: <a href="https://www.naturalearthdata.com/">Natural Earth</a></p>
   </main>
   <script src="assets/vendor/deck.gl.min.js"></script>

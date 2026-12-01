@@ -127,6 +127,7 @@ async def test_add_edit_and_line_page(site, browser):
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     await page.goto(site)
+    await page.get_by_role('button', name='Menu').click()
     await page.get_by_role('link', name='Add my worldline').click()
 
     # An empty form names the first problem; fixing fields clears the marks.
@@ -233,6 +234,7 @@ async def test_add_edit_and_line_page(site, browser):
 
     # Edit with the claim code: the form opens filled in; saved changes stay on the map.
     await page.goto(site)
+    await page.get_by_role('button', name='Menu').click()
     await page.get_by_role('link', name='Edit my worldline').click()
     await page.get_by_label('Claim code').fill('wrong')
     await page.get_by_role('button', name='Open my worldline').click()
@@ -266,4 +268,46 @@ async def test_add_edit_and_line_page(site, browser):
     page.once('dialog', lambda dialog: dialog.accept())
     await page.get_by_role('button', name='Delete my worldline').click()
     await expect(page.locator('#edited-title')).to_have_text('Your worldline has been deleted')
+    assert errors == []
+
+
+async def test_completed_worldline_stops_at_end_date(site, browser):
+    context = await browser.new_context(reduced_motion='reduce')
+    page = await context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    await page.goto(site)
+    created = await page.evaluate('''async ([porto, berlin]) => {
+      const response = await fetch('api/worldlines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Joyce',
+          birth: { date: '1882-02-02', place: porto, until: '1904-10-08' },
+          chapters: [{ place: berlin, from: '1920-07-08', to: '1941-01-13' }],
+          website: '',
+        }),
+      });
+      return response.json();
+    }''', [PORTO, BERLIN])
+
+    await page.goto(site)
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
+    await expect(page.locator('#year-start')).to_have_text('1882')
+    await expect(page.locator('#year-end')).to_have_text(str(date.today().year))
+    await page.wait_for_timeout(300)
+    # At today (long after 1941), the present marker is off, though the past path remains below.
+    assert await line_pixel(page) is None
+    # Scrubbing into their lifetime lights up the present marker on the plane.
+    await page.locator('#scrub').fill('300')
+    await page.wait_for_timeout(200)
+    assert await line_pixel(page) is not None
+
+    # On the worldline's own page, the timeline frames its actual lifespan (1882 to 1941).
+    await page.goto(site + 'line/' + created['id'])
+    await expect(page.locator('#year-start')).to_have_text('1882')
+    await expect(page.locator('#year-end')).to_have_text('1941')
+    await expect(page.locator('#year')).to_have_text('1941')
+    await page.wait_for_timeout(300)
+    assert await line_pixel(page) is not None
     assert errors == []

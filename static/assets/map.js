@@ -11,11 +11,12 @@
   const single = location.pathname.match(/\/line\/([0-9a-z]{10})$/)?.[1];
   const TILT = 34;
   const FOVY = 20;
-  // One cycle: eased sweep up to today, hold at today, then smooth glide back to the earliest birth.
-  const SWEEP_MS = 14500;
+  // One cycle: eased sweep up to the end (at least 14.5 s, at most 2 years/s at peak), hold, then glide back.
+  const MIN_SWEEP_MS = 14500;
+  const MAX_YEARS_PER_SECOND = 2;
+  const EASE_PEAK = 1.34; // max derivative of easeSweep (.32 + .68 * 1.5) at u = .5
   const HOLD_MS = 2800;
   const RESET_MS = 1400;
-  const CYCLE_MS = SWEEP_MS + HOLD_MS + RESET_MS;
   const INTRO_MS = 450;
   const IDLE_MS = 6500;
   const PULSE_MS = 2800;
@@ -207,11 +208,9 @@ layout(std140) uniform solidUniforms {
 
   // Turn WorldlinePath stops into a smooth 3D curve: stays remain vertical, while moves ease out of
   // vertical along a great-circle arc and ease back to vertical at the destination.
-  function displayCurve(rawStops, t0, now, centre) {
-    const span = now - t0;
+  function displayCurve(rawStops, t0, t1, centre) {
+    const span = t1 - t0;
     const stops = rawStops.map(([t, place, key]) => [t, place, key ?? `${place.lat},${place.lon}`]);
-    const lastStop = stops[stops.length - 1];
-    if (lastStop[0] < now) stops.push([now, lastStop[1], lastStop[2]]);
 
     const point = (t, lon, lat) => {
       const [x, y] = project(lon, lat);
@@ -256,7 +255,8 @@ layout(std140) uniform solidUniforms {
   }
 
   function buildScene(worldlines) {
-    const shown = worldlines.map((worldline) => ({ ...worldline, path: WorldlinePath.path(worldline) })).filter((w) => w.path.length);
+    const clockNow = WorldlinePath.now();
+    const shown = worldlines.map((worldline) => ({ ...worldline, path: WorldlinePath.path(worldline, clockNow) })).filter((w) => w.path.length);
     const paths = shown.map((w) => w.path);
     const places = paths.flat().map(([, place]) => project(place.lon, place.lat));
     const points = places.length ? places : DEFAULT_AREA.map(([lon, lat]) => project(lon, lat));
@@ -264,12 +264,14 @@ layout(std140) uniform solidUniforms {
     const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
     const side = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), MIN_SPAN_KM) * 1.28;
     const heightKm = side * HEIGHT_RATIO;
-    const now = WorldlinePath.now();
+    const now = single && paths.length ? Math.max(...paths.map((path) => path[path.length - 1][0])) : clockNow;
     const t0 = Math.min(now - 1, ...paths.map((path) => path[0][0]));
+    const sweepMs = Math.max(MIN_SWEEP_MS, (now - t0) * (EASE_PEAK / MAX_YEARS_PER_SECOND) * 1000);
+    const cycleMs = sweepMs + HOLD_MS + RESET_MS;
     const lines = paths.map((path) => displayCurve(path, t0, now, centre));
     const names = shown.map((w) => w.name || '');
     return {
-      centre, side, heightKm, lines, t0, now, names,
+      centre, side, heightKm, lines, t0, now, sweepMs, cycleMs, names,
       ids: shown.map((w) => w.id), colors: shown.map((w) => w.index),
       // Every character the names use, so the font atlas is built once rather than per frame.
       nameChars: [...new Set(names.join('') || ' ')].join(''),
@@ -315,6 +317,21 @@ layout(std140) uniform solidUniforms {
     minRotationX: 8, maxRotationX: 90, minZoom: -12, maxZoom: 24,
   };
 
+  // deck.gl's pinch inertia divides the last change in scale by the time since the previous pinch
+  // event. When the fingers lift, that time is often 0 ms or close to it on phones, which flings the
+  // zoom to its limit. Pinches stop where the fingers leave; drags keep their inertia.
+  class MapController extends deck.OrbitController {
+    _onPinchEnd(event) {
+      const { inertia } = this;
+      this.inertia = 0;
+      try {
+        return super._onPinchEnd(event);
+      } finally {
+        this.inertia = inertia;
+      }
+    }
+  }
+
   const pickedIndex = (info) => (info?.object && typeof info.object.index === 'number' ? info.object.index : -1);
   const picked = (info) => scene.ids[pickedIndex(info)] || null;
   let hoveredIndex = -1;
@@ -323,7 +340,7 @@ layout(std140) uniform solidUniforms {
     parent: container,
     views: view,
     viewState,
-    controller: { inertia: true },
+    controller: { type: MapController, inertia: true },
     onViewStateChange: ({ viewState: next }) => {
       viewState = next;
       deckgl.setProps({ viewState });
@@ -384,13 +401,15 @@ layout(std140) uniform solidUniforms {
       if (fits(mid)) low = mid; else high = mid;
     }
     kmPerPx = 2 ** -low;
-    viewState = { ...viewState, target, zoom: low, rotationX: TILT };
+    // Zooming stays between a little wider than the fit and street level.
+    viewState = { ...viewState, target, zoom: low, rotationX: TILT, minZoom: low - 3, maxZoom: low + 12 };
     deckgl.setProps({ viewState });
     requestRender();
   }
 
   function placeAt(line, s) {
-    if (s < line[0].t) return null;
+    const last = line[line.length - 1];
+    if (s < line[0].t || s > last.t + 1e-7) return null;
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1], b = line[i];
       if (s <= b.t) {
@@ -398,8 +417,7 @@ layout(std140) uniform solidUniforms {
         return { t: s, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
       }
     }
-    const last = line[line.length - 1];
-    return { t: s, x: last.x, y: last.y };
+    return { t: last.t, x: last.x, y: last.y };
   }
 
   function stretch(line, from, to) {
@@ -447,26 +465,38 @@ layout(std140) uniform solidUniforms {
     const modelMatrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -scene.centre[0], -scene.centre[1], planeZ, 1];
     const planeStatic = { opacity, pickable: false, modelMatrix, updateTriggers: { getColor: theme, getFillColor: theme } };
 
-    const present = [], unborn = [], futures = [];
+    const past = [], present = [], unborn = [], futures = [], labels = [];
 
     lines.forEach((line, index) => {
+      const first = line[0], last = line[line.length - 1];
       const fut = stretch(line, s, 1);
       if (fut) futures.push({ index, path: fut.map(at) });
 
-      const point = placeAt(line, s);
-      if (!point) {
-        unborn.push({ index, anchor: [line[0].x, line[0].y, planeZ] });
+      if (s < first.t) {
+        unborn.push({ index, anchor: [first.x, first.y, planeZ] });
+        if (index === hoveredIndex) labels.push({ index, marker: at(first), active: 0 });
         return;
       }
-      const pastStretch = stretch(line, line[0].t, s);
+      const point = placeAt(line, s);
+      if (!point) {
+        past.push({
+          index,
+          birth: at(first),
+          past: line.length > 1 ? line.map(at) : [at(first), at(last)],
+        });
+        labels.push({ index, marker: at(last), active: 0 });
+        return;
+      }
+      const pastStretch = stretch(line, first.t, s);
       const phase = reduceMotion.matches ? .5 : (1 + Math.sin(time / PULSE_MS * 2 * Math.PI + index * 1.15)) / 2;
-      present.push({
+      const marker = at(point);
+      past.push({
         index,
-        pulse: phase,
-        birth: at(line[0]),
-        marker: at(point),
-        past: pastStretch ? pastStretch.map(at) : [at(line[0]), at(point)],
+        birth: at(first),
+        past: pastStretch ? pastStretch.map(at) : [at(first), marker],
       });
+      present.push({ index, pulse: phase, marker });
+      labels.push({ index, marker, active: 1 });
     });
 
     // Names follow the zoom, measured in pixels: the fitted zoom draws km(1) as one pixel.
@@ -474,18 +504,20 @@ layout(std140) uniform solidUniforms {
     const nameFade = smoothstep(Math.min(1, Math.max(0, (namePx - NAME_SHOWN[0]) / (NAME_SHOWN[1] - NAME_SHOWN[0]))));
     const hovered = (d) => d.index === hoveredIndex;
     const nameSize = (d) => (hovered(d) ? Math.max(namePx, NAME_HOVER_PX) : namePx);
-    // Clear of the glowing point, whose radius follows the zoom between its pixel limits.
-    const nameOffset = (d) => Math.min(20, Math.max(2, km(hovered(d) ? 4.4 : 3.6) * 2 ** viewState.zoom)) + nameSize(d) * .35;
-    const named = placeNames(present.filter((d) => scene.names[d.index] && (nameFade > 0 || hovered(d))));
+    // Clear of the glowing point (when active), whose radius follows the zoom between its pixel limits.
+    const nameOffset = (d) => (d.active
+      ? Math.min(20, Math.max(2, km(hovered(d) ? 4.4 : 3.6) * 2 ** viewState.zoom)) + nameSize(d) * .35
+      : 4 + nameSize(d) * .25);
+    const named = placeNames(labels.filter((d) => scene.names[d.index] && (nameFade > 0 || hovered(d))));
     const nameTriggers = `${theme}:${hoveredIndex}:${namePx}`;
 
-    // Names never overlap: the hovered line's name goes first, then the rest in order, each skipped
-    // if its box on screen (estimated from its characters) would cover one already placed.
+    // Names never overlap: the hovered line's name goes first, then active present lines, then ended
+    // lines, each skipped if its box on screen (estimated from its characters) would cover one placed.
     function placeNames(candidates) {
       if (candidates.length < 2) return candidates;
       const viewport = view.makeViewport({ width: container.clientWidth, height: container.clientHeight, viewState });
       const boxes = [];
-      return candidates.sort((a, b) => hovered(b) - hovered(a)).filter((d) => {
+      return candidates.sort((a, b) => hovered(b) - hovered(a) || b.active - a.active).filter((d) => {
         const [x, y] = viewport.project(d.marker);
         const size = nameSize(d), left = x + nameOffset(d);
         const width = [...scene.names[d.index]].reduce((sum, c) => sum + (c.codePointAt(0) > 0x2e80 ? 1 : .62), 0) * size;
@@ -500,14 +532,14 @@ layout(std140) uniform solidUniforms {
       // Past worldlines and birth beads sit softly beneath the plane (~50% quieter so visual focus
       // stays on the present and future), darkening away from it.
       new deck.ScatterplotLayer({
-        id: 'birth-dots', data: present, getPosition: (d) => d.birth,
+        id: 'birth-dots', data: past, getPosition: (d) => d.birth,
         radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'bead',
         getRadius: (d) => km(focus(d.index) > 0 ? 3.4 : 2.6), radiusMinPixels: 1.2, radiusMaxPixels: 18,
         getFillColor: (d) => [...base(d.index), alphaScale(d.index, 105, 165, 36)],
         ...common,
       }),
       new deck.PathLayer({
-        id: 'past', data: present, getPath: (d) => d.past,
+        id: 'past', data: past, getPath: (d) => d.past,
         getColor: (d) => [...base(d.index), alphaScale(d.index, 118, 175, 40)],
         getWidth: (d) => km(focus(d.index) > 0 ? .38 : .29),
         ...tubes, ...common,
@@ -593,7 +625,9 @@ layout(std140) uniform solidUniforms {
         id: 'names', data: named, getPosition: (d) => d.marker, getText: (d) => scene.names[d.index],
         sizeUnits: 'pixels', billboard: true, getSize: nameSize,
         getPixelOffset: (d) => [nameOffset(d), 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
-        getColor: (d) => [...base(d.index), Math.round(255 * (hovered(d) ? 1 : nameFade * alphaScale(d.index, 1, 1, .35)))],
+        getColor: (d) => [...base(d.index), Math.round(255 * (hovered(d)
+          ? 1
+          : nameFade * alphaScale(d.index, d.active ? 1 : .65, 1, d.active ? .35 : .25)))],
         fontFamily: NAME_FONT, fontWeight: 600, characterSet: scene.nameChars,
         fontSettings: { sdf: true, fontSize: 48, buffer: 8 }, outlineWidth: 5, outlineColor: [...tokens.bg, 225],
         opacity, pickable: !single, parameters: NO_DEPTH,
@@ -638,7 +672,7 @@ layout(std140) uniform solidUniforms {
 
   // Timeline play/pause and manual year scrubbing.
   let paused = reduceMotion.matches;
-  let elapsed = reduceMotion.matches ? SWEEP_MS : 0;
+  let elapsed = 0;
   let manualS = reduceMotion.matches ? 1 : null;
 
   function syncPlayButton() {
@@ -664,7 +698,7 @@ layout(std140) uniform solidUniforms {
     paused = !paused;
     if (!paused && manualS !== null) {
       // Resume sweeping cleanly from the scrubbed moment (or restart if already at today).
-      elapsed = manualS >= .995 ? 0 : invertSweep(manualS) * SWEEP_MS;
+      elapsed = manualS >= .995 ? 0 : invertSweep(manualS) * scene.sweepMs;
       manualS = null;
     }
     syncPlayButton();
@@ -689,10 +723,10 @@ layout(std140) uniform solidUniforms {
   let ready = false, intro = 1, lastTime = 0, rafId = 0, shownYear = '';
 
   function progressAt(ms) {
-    const cycle = ms % CYCLE_MS;
-    if (cycle < SWEEP_MS) return easeSweep(cycle / SWEEP_MS);
-    if (cycle < SWEEP_MS + HOLD_MS) return 1;
-    return 1 - smoothstep((cycle - SWEEP_MS - HOLD_MS) / RESET_MS);
+    const cycle = ms % scene.cycleMs;
+    if (cycle < scene.sweepMs) return easeSweep(cycle / scene.sweepMs);
+    if (cycle < scene.sweepMs + HOLD_MS) return 1;
+    return 1 - smoothstep((cycle - scene.sweepMs - HOLD_MS) / RESET_MS);
   }
 
   function requestRender() {
@@ -711,7 +745,7 @@ layout(std140) uniform solidUniforms {
     const introOpacity = 1 - Math.pow(1 - intro, 3);
 
     const animating = !paused && scene.lines.length > 0;
-    if (animating) elapsed = (elapsed + dt) % CYCLE_MS;
+    if (animating) elapsed = (elapsed + dt) % scene.cycleMs;
     const s = scene.lines.length === 0 ? 1 : (manualS !== null ? manualS : progressAt(elapsed));
 
     if (aligningNorth) {
@@ -781,6 +815,7 @@ layout(std140) uniform solidUniforms {
     }
     const worldlines = single ? [lineData].filter(Boolean) : lineData || [];
     scene = buildScene(worldlines);
+    if (reduceMotion.matches) elapsed = scene.sweepMs;
     container.dataset.worldlines = String(scene.lines.length);
     if (timeline) {
       timeline.hidden = scene.lines.length === 0;

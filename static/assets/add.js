@@ -299,7 +299,7 @@
     const scale = 1.55 / extent;
     cube.setLines(
       [stops.map(([t, place], i) => [(t - t0) / (t1 - t0 || 1), (xs[i] - midX) * scale, -(place.lat - midY) * scale])],
-      { startYear: Math.floor(t0), endYear: Math.floor(t1) },
+      { startYear: Math.floor(t0), endYear: Math.floor(t1), years: t1 - t0 },
     );
   }
 
