@@ -20,7 +20,7 @@
   const IDLE_MS = 6500;
   const PULSE_MS = 2800;
   // How far the glow around the present reaches along each line, as a share of the timeline.
-  const GRADIENT_REACH = .04;
+  const GRADIENT_REACH = .05;
   // Names beside the present points grow with the zoom like everything else: NAME_PX at the fitted
   // zoom (just too small to show), fading in between NAME_SHOWN px, at most NAME_MAX_PX. A hovered
   // line's name shows at any zoom, at least NAME_HOVER_PX.
@@ -108,9 +108,15 @@ layout(std140) uniform solidUniforms {
   float reach;
   float glow;
   float lift;
+  float farRgb;
+  float farAlpha;
+  float nearAlpha;
 } solid;
 `,
-    uniformTypes: { shape: 'f32', presentZ: 'f32', reach: 'f32', glow: 'f32', lift: 'f32' },
+    uniformTypes: {
+      shape: 'f32', presentZ: 'f32', reach: 'f32', glow: 'f32', lift: 'f32',
+      farRgb: 'f32', farAlpha: 'f32', nearAlpha: 'f32',
+    },
   };
   const SOLID_INJECT = {
     'vs:#decl': 'out float solid_z;',
@@ -139,9 +145,9 @@ layout(std140) uniform solidUniforms {
       color.rgb = color.rgb * (0.5 + 0.62 * diffuse) + 0.22 * specular;
       float d = (solid_z - solid.presentZ) / solid.reach;
       float near = exp(-2.3 * d * d);
-      vec3 graded = mix(color.rgb * 0.5, mix(color.rgb, vec3(1.0), solid.lift), near);
+      vec3 graded = mix(color.rgb * solid.farRgb, mix(color.rgb, vec3(1.0), solid.lift), near);
       color.rgb = mix(color.rgb, graded, solid.glow);
-      color.a = min(1.0, color.a * mix(1.0, mix(0.55, 2.6, near), solid.glow));
+      color.a = min(1.0, color.a * mix(1.0, mix(solid.farAlpha, solid.nearAlpha, near), solid.glow));
     }
   }
 `,
@@ -153,14 +159,23 @@ layout(std140) uniform solidUniforms {
     }
 
     draw() {
-      const { solidShape, solidPresentZ, solidReach, solidGlow, solidLift } = this.props;
+      const {
+        solidShape, solidPresentZ, solidReach, solidGlow, solidLift,
+        solidFarRgb, solidFarAlpha, solidNearAlpha,
+      } = this.props;
       this.setShaderModuleProps({
-        solid: { shape: SHAPES[solidShape], presentZ: solidPresentZ, reach: solidReach, glow: solidGlow, lift: solidLift },
+        solid: {
+          shape: SHAPES[solidShape], presentZ: solidPresentZ, reach: solidReach, glow: solidGlow, lift: solidLift,
+          farRgb: solidFarRgb, farAlpha: solidFarAlpha, nearAlpha: solidNearAlpha,
+        },
       });
     }
   }
   SolidShading.extensionName = 'SolidShading';
-  SolidShading.defaultProps = { solidShape: 'tube', solidPresentZ: 0, solidReach: 1, solidGlow: 0, solidLift: 0 };
+  SolidShading.defaultProps = {
+    solidShape: 'tube', solidPresentZ: 0, solidReach: 1, solidGlow: 0, solidLift: 0,
+    solidFarRgb: .82, solidFarAlpha: .92, solidNearAlpha: 4.5,
+  };
   const solid = new SolidShading();
 
   // Equal Earth (Šavrič, Patterson and Jenny, 2018), in km on a sphere of the Earth's mean radius.
@@ -410,13 +425,17 @@ layout(std140) uniform solidUniforms {
     };
     // Worldlines are shaded tubes facing the camera; the map's lines lie flat on the plane like ink.
     const gradient = {
-      extensions: [solid], solidPresentZ: planeZ, solidReach: GRADIENT_REACH * heightKm, solidGlow: 1, solidLift: dark ? .35 : .06,
+      extensions: [solid], solidPresentZ: planeZ, solidReach: GRADIENT_REACH * heightKm, solidGlow: 1,
+      solidLift: dark ? .75 : .04,
+      solidFarRgb: dark ? .82 : .65,
+      solidFarAlpha: dark ? .92 : 1.45,
+      solidNearAlpha: 4.5,
     };
     const tubes = {
-      widthUnits: 'common', widthMinPixels: .3, widthMaxPixels: 10, capRounded: true, jointRounded: true, billboard: true,
+      widthUnits: 'common', widthMinPixels: .15, widthMaxPixels: 5, capRounded: true, jointRounded: true, billboard: true,
       ...gradient,
     };
-    const ink = { widthUnits: 'common', widthMinPixels: .3, widthMaxPixels: 24, capRounded: true, jointRounded: true, billboard: false };
+    const ink = { widthUnits: 'common', widthMinPixels: .15, widthMaxPixels: 12, capRounded: true, jointRounded: true, billboard: false };
     const triggers = {
       getColor: `${theme}:${hoveredIndex}`,
       getFillColor: `${theme}:${hoveredIndex}`,
@@ -490,7 +509,7 @@ layout(std140) uniform solidUniforms {
       new deck.PathLayer({
         id: 'past', data: present, getPath: (d) => d.past,
         getColor: (d) => [...base(d.index), alphaScale(d.index, 118, 175, 40)],
-        getWidth: (d) => km(focus(d.index) > 0 ? .76 : .58),
+        getWidth: (d) => km(focus(d.index) > 0 ? .38 : .29),
         ...tubes, ...common,
       }),
 
@@ -516,22 +535,22 @@ layout(std140) uniform solidUniforms {
       })] : []),
       new deck.PathLayer({
         id: 'graticule', data: world.graticule, getPath: (d) => d,
-        getColor: [...tokens.graticule, dark ? 65 : 58], getWidth: km(.6),
+        getColor: [...tokens.graticule, dark ? 65 : 58], getWidth: km(.3),
         ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
       new deck.PathLayer({
         id: 'borders', data: world.borders, getPath: (d) => d,
-        getColor: [...tokens.border, dark ? 200 : 210], getWidth: km(.7),
+        getColor: [...tokens.border, dark ? 200 : 210], getWidth: km(.35),
         ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
       new deck.PathLayer({
         id: 'coasts', data: world.coasts, getPath: (d) => d,
-        getColor: [...tokens.coast, dark ? 225 : 235], getWidth: km(.95),
+        getColor: [...tokens.coast, dark ? 225 : 235], getWidth: km(.475),
         ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
       new deck.PathLayer({
         id: 'rim', data: world.rim, getPath: (d) => d,
-        getColor: [...tokens.coast, dark ? 185 : 200], getWidth: km(1),
+        getColor: [...tokens.coast, dark ? 185 : 200], getWidth: km(.5),
         ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
 
@@ -547,7 +566,7 @@ layout(std140) uniform solidUniforms {
       new deck.PathLayer({
         id: 'future', data: futures, getPath: (d) => d.path,
         getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 168 : 158, 235, 52)],
-        getWidth: (d) => km(focus(d.index) > 0 ? .78 : .6),
+        getWidth: (d) => km(focus(d.index) > 0 ? .39 : .3),
         ...tubes, ...common,
       }),
 
@@ -557,7 +576,7 @@ layout(std140) uniform solidUniforms {
         iconAtlas: glowAtlas, iconMapping: GLOW_MAPPING, getIcon: () => 'glow',
         getPosition: (d) => d.marker, sizeUnits: 'common', billboard: true, alphaCutoff: .001,
         getSize: (d) => km((focus(d.index) > 0 ? 34 : 26) + 4 * d.pulse), sizeMinPixels: 12, sizeMaxPixels: 200,
-        getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 190 : 135, dark ? 230 : 175, 40)],
+        getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 238 : 169, dark ? 255 : 219, 50)],
         opacity, pickable: false, parameters: NO_DEPTH,
         updateTriggers: { getColor: `${theme}:${hoveredIndex}`, getSize: `${hoveredIndex}:${time}:${kmPerPx}` },
       }),
