@@ -512,22 +512,6 @@ layout(std140) uniform solidUniforms {
     }
 
     return [
-      // Past worldlines and birth dots sit softly beneath the plane (~50% quieter so visual focus
-      // stays on the present and future), darkening away from it.
-      new deck.ScatterplotLayer({
-        id: 'birth-dots', data: past, getPosition: (d) => d.birth,
-        radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'flat',
-        getRadius: (d) => km(focus(d.index) > 0 ? 3.4 : 2.6), radiusMinPixels: 1.2, radiusMaxPixels: 18,
-        getFillColor: (d) => [...base(d.index), alphaScale(d.index, 105, 165, 36)],
-        ...common,
-      }),
-      new deck.PathLayer({
-        id: 'past', data: past, getPath: (d) => d.past,
-        getColor: (d) => [...base(d.index), alphaScale(d.index, 118, 175, 40)],
-        getWidth: (d) => km(focus(d.index) > 0 ? .27 : .2),
-        ...strokes, ...common,
-      }),
-
       // The "now" plane: land writes depth first, and ocean uses depthBias so it never paints
       // over land (preventing double-alpha occlusion over continents while filling lake holes).
       new deck.SolidPolygonLayer({
@@ -548,6 +532,23 @@ layout(std140) uniform solidUniforms {
         ...planeStatic,
         parameters: NO_DEPTH,
       })] : []),
+      // Past worldlines and birth dots are bright beneath the plane, so each line seems to grow as the
+      // plane rises; they darken away from the present. They are drawn after the map's fills, which
+      // would hide most of them, but under its graticule, borders and coastlines.
+      new deck.ScatterplotLayer({
+        id: 'birth-dots', data: past, getPosition: (d) => d.birth,
+        radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'flat',
+        getRadius: (d) => km(focus(d.index) > 0 ? 3.4 : 2.6), radiusMinPixels: 1.2, radiusMaxPixels: 18,
+        getFillColor: (d) => [...base(d.index), alphaScale(d.index, 235, 255, 50)],
+        ...common,
+      }),
+      new deck.PathLayer({
+        id: 'past', data: past, getPath: (d) => d.past,
+        getColor: (d) => [...base(d.index), alphaScale(d.index, 245, 255, 55)],
+        getWidth: (d) => km(focus(d.index) > 0 ? .3 : .23),
+        ...strokes, ...common,
+      }),
+
       new deck.PathLayer({
         id: 'graticule', data: world.graticule, getPath: (d) => d,
         getColor: [...tokens.graticule, dark ? 65 : 58], getWidth: km(.3),
@@ -569,7 +570,7 @@ layout(std140) uniform solidUniforms {
         ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
 
-      // Subtle birth-place rings on the plane for lines not yet born, then clear future paths.
+      // Subtle birth-place rings on the plane for lines not yet born, then faint future paths.
       new deck.ScatterplotLayer({
         id: 'unborn-anchors', data: unborn, getPosition: (d) => d.anchor,
         radiusUnits: 'common', billboard: false, stroked: true, filled: false,
@@ -580,8 +581,8 @@ layout(std140) uniform solidUniforms {
       }),
       new deck.PathLayer({
         id: 'future', data: futures, getPath: (d) => d.path,
-        getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 168 : 158, 235, 52)],
-        getWidth: (d) => km(focus(d.index) > 0 ? .27 : .21),
+        getColor: (d) => [...base(d.index), alphaScale(d.index, 62, 150, 26)],
+        getWidth: (d) => km(focus(d.index) > 0 ? .24 : .17),
         ...strokes, ...common,
       }),
 

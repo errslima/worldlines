@@ -73,9 +73,11 @@ when something changes.
     completed historical worldline). Stays
     stand vertical with a small birth node at their start (and a faint anchor ring on the plane
     before birth); moves curve smoothly out of vertical along great-circle arcs and ease back to
-    vertical at the destination. Past stretches below the plane are drawn softly (~50% dimmer) and
-    dimmed further by the map so visual focus stays on the present and the future stretches clipped
-    above the plane. Once the plane rises past a completed worldline's end, its glowing present
+    vertical at the destination. Past stretches below the plane are bright (alpha ~245, drawn after
+    the map's land and ocean fills but under its graticule, borders and coastlines) and the future
+    stretches above it faint (alpha ~62, a little thinner), so each line seems to grow as the plane
+    rises, as in the first versions of the map. (From 2026-11-30 to 2026-12-01 it was the reverse:
+    a soft past, dimmed further by the map, under a clear future.) Once the plane rises past a completed worldline's end, its glowing present
     point turns off while its past path remains below the plane (with its name at its top end when
     zoomed in or hovered).
   - **Vector lines:** worldlines and their birth dots are flat strokes in their colour, like
