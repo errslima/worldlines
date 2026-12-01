@@ -58,24 +58,26 @@ async def test_pages_and_relative_redirects(client):
         response = await client.get(path)
         assert response.status == 200
         assert "script-src 'self'" in response.headers['Content-Security-Policy']
-    # Everything is same-origin; only the map pages (and MapLibre's worker) may run workers.
-    for path, worker in (('/', True), ('/add/', False), ('/assets/vendor/maplibre-gl-csp-worker.js', True),
-                         ('/assets/map.js', False)):
+    # Everything is same-origin, the map pages included.
+    for path in ('/', '/add/', '/line/2fqg6ahndk', '/assets/map.js'):
         csp = (await client.get(path)).headers['Content-Security-Policy']
-        assert 'https://' not in csp and ("worker-src 'self'" in csp) is worker, path
+        assert 'https://' not in csp and 'worker-src' not in csp, path
     for path, location in (('/add', 'add/'), ('/admin', 'admin/')):
         response = await client.get(path, allow_redirects=False)
         assert response.status == 308 and response.headers['Location'] == location
     assert (await client.get('/assets/add.js')).status == 200
     world = await (await client.get('/assets/world.json')).json()
-    assert len(world['borders']) > 300 and len(world['coasts']) > 1000
-    # No segment jumps across the antimeridian (it would cut a line across the whole world).
-    assert all(abs(line[i + 2] - line[i]) <= 180 for line in world['coasts'] for i in range(0, len(line) - 2, 2))
+    assert len(world['borders']) > 300 and len(world['land']) > 1000
+    # No segment jumps across the antimeridian (it would cut across the whole world), except
+    # Antarctica's edge along the South Pole, which is the bottom of the map.
+    rings = world['borders'] + [ring for polygon in world['land'] for ring in polygon]
+    jumps = [ring[i:i + 4] for ring in rings for i in range(0, len(ring) - 2, 2) if abs(ring[i + 2] - ring[i]) > 180]
+    assert all(y0 == y1 == -90 for _, y0, _, y1 in jumps)
 
 
 async def test_line_page(client):
     response = await client.get('/line/2fqg6ahndk')
-    assert response.status == 200 and "worker-src 'self'" in response.headers['Content-Security-Policy']
+    assert response.status == 200
     assert '../assets/map.js' in await response.text()
     for path in ('/line/2FQG6AHNDK', '/line/2fqg6ahnd', '/line/2fqg6ahndu', '/line/2fqg6ahndk/'):
         assert (await client.get(path)).status == 404, path

@@ -94,7 +94,7 @@ async def pick_place(page, field, query, option_text):
 
 
 async def line_pixel(page):
-    """Where the (only) worldline is drawn on screen: a pixel in its colour, found in a screenshot."""
+    """Where the (only) worldline's hotspot is drawn on screen, found in a screenshot by its colour."""
     shot = await page.screenshot()
     return await page.evaluate('''async (png) => {
       const image = new Image();
@@ -106,11 +106,10 @@ async def line_pixel(page):
       const { data } = context.getImageData(0, 0, image.width, image.height);
       const style = getComputedStyle(document.documentElement);
       const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.trim().slice(i, i + 2), 16));
-      // The past is drawn at alpha 190 over the page background.
-      const bg = rgb(style.getPropertyValue('--bg'));
+      // On the light page the hotspot and marker are the line's colour, 15% darker and opaque.
       const colors = [1, 2, 3, 4, 5, 6].map((n) => rgb(style.getPropertyValue(`--line-${n}`)))
-        .map((c) => c.map((v, k) => v * 190 / 255 + bg[k] * (1 - 190 / 255)));
-      const top = document.getElementById('map').getBoundingClientRect().top;
+        .map((c) => c.map((v) => v * .85));
+      const top = document.getElementById('map').getBoundingClientRect().top + 60;  // below the year
       for (let y = Math.ceil(top) + 5; y < image.height; y += 2) {
         for (let x = 0; x < image.width; x += 2) {
           const i = (y * image.width + x) * 4;
@@ -194,7 +193,7 @@ async def test_add_edit_and_line_page(site, browser):
     # The front-page map picks up the worldline. With reduced motion the plane stays at today.
     await page.goto(site)
     await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
-    await expect(page.locator('#map canvas')).to_have_count(2)  # MapLibre's and deck.gl's
+    await expect(page.locator('#map canvas')).to_have_count(1)  # deck.gl's
     await expect(page.locator('#year')).to_have_text(str(date.today().year))
     await page.wait_for_timeout(500)
 

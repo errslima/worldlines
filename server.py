@@ -26,9 +26,6 @@ SECURITY_HEADERS = {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
 }
-# The map pages run MapLibre's worker (ours, from assets/vendor). Everything they load is same-origin.
-MAP_CSP = ("default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-           "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def random_code(length):
@@ -111,9 +108,6 @@ def create_app(db_path=None, places=None):
     claim_failures_total = Limit(300, 3600)
 
     async def security_headers(request, response):
-        # A worker is governed by the CSP of its own script.
-        if request.path == '/assets/vendor/maplibre-gl-csp-worker.js':
-            response.headers['Content-Security-Policy'] = MAP_CSP
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         response.headers.setdefault('Cache-Control', 'no-cache')
@@ -235,9 +229,9 @@ def create_app(db_path=None, places=None):
 
     app.on_response_prepare.append(security_headers)
     app.on_cleanup.append(close_places)
-    app.router.add_get('/', page('index.html', {'Content-Security-Policy': MAP_CSP}))
+    app.router.add_get('/', page('index.html'))
     # One worldline's own page: the same map, zoomed to that line alone.
-    app.router.add_get(f'/line/{PUBLIC_ID}', page('line.html', {'Content-Security-Policy': MAP_CSP}))
+    app.router.add_get(f'/line/{PUBLIC_ID}', page('line.html'))
     app.router.add_get('/add', redirect('add/'))
     app.router.add_get('/add/', page('add.html'))
     # The edit page is the add page; add.js switches to editing on this path.
