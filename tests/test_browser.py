@@ -210,6 +210,8 @@ async def test_add_edit_and_line_page(site, browser):
     # Clicking the line opens its own page, which shows it alone; a button leads back.
     point = await line_pixel(page)
     assert point, 'the worldline was not drawn'
+    await page.mouse.move(*point)
+    await expect(page.locator('#map canvas')).to_have_css('cursor', 'pointer')
     await page.mouse.click(*point)
     await expect(page).to_have_url(site + 'line/' + public_id)
     await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')

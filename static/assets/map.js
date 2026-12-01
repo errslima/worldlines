@@ -108,6 +108,7 @@
 
   // On the front page every line, its hotspot, marker and halo open that line's own page.
   const picked = (info) => info?.object && scene.ids[info.layer.id === 'future' ? info.index : info.object.index];
+  let hovering = false;
   const deckgl = new deck.Deck({
     parent: container,
     views: view,
@@ -118,7 +119,12 @@
       deckgl.setProps({ viewState });
     },
     pickingRadius: 8,
-    getCursor: ({ isDragging, isHovering }) => (isHovering && !single ? 'pointer' : isDragging ? 'grabbing' : 'grab'),
+    // deck.gl doesn't reapply getCursor when the hover changes here, so onHover sets it.
+    onHover: (info) => {
+      hovering = !single && Boolean(picked(info));
+      deckgl.getCanvas().style.cursor = hovering ? 'pointer' : 'grab';
+    },
+    getCursor: ({ isDragging }) => (hovering ? 'pointer' : isDragging ? 'grabbing' : 'grab'),
     onLoad: () => {
       const canvas = deckgl.getCanvas();
       canvas.tabIndex = 0;  // for the controller's keyboard support
