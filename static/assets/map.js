@@ -1,5 +1,5 @@
 // Front page: approved worldlines rising through time, cut by a moving "now" plane that carries
-// the world. deck.gl draws everything in a low-FOV 3D orbit view: x and y are the Equal Earth
+// the world. deck.gl draws everything in a low-FOV 3D orbit view: x and y are the Mercator
 // projection (in km), and time runs upward. The plane is the whole world (Natural Earth,
 // assets/world.json): non-overlapping land and ocean fills with a subtle graticule, borders,
 // coastlines and outer rim, partly see-through so the past shows softly below it. By default the
@@ -176,16 +176,13 @@ layout(std140) uniform solidUniforms {
   };
   const solid = new SolidShading();
 
-  // Equal Earth (Šavrič, Patterson and Jenny, 2018), in km on a sphere of the Earth's mean radius.
+  // Mercator, in km on a sphere of the Earth's mean radius (true scale at the equator), cut at
+  // ±85.05° like web maps, so the world is a square.
   const RADIUS = 6371;
-  const [A1, A2, A3, A4, M] = [1.340264, -0.081106, 0.000893, 0.003796, Math.sqrt(3) / 2];
+  const MAX_LAT = 85.0511;
   function project(lon, lat) {
-    const l = lon * Math.PI / 180;
-    const t = Math.asin(M * Math.sin(lat * Math.PI / 180)), t2 = t * t, t6 = t2 * t2 * t2;
-    return [
-      RADIUS * 2 * Math.sqrt(3) * l * Math.cos(t) / (3 * (9 * A4 * t6 * t2 + 7 * A3 * t6 + 3 * A2 * t2 + A1)),
-      RADIUS * t * (A4 * t6 * t2 + A3 * t6 + A2 * t2 + A1),
-    ];
+    const phi = Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * Math.PI / 180;
+    return [RADIUS * lon * Math.PI / 180, RADIUS * Math.log(Math.tan(Math.PI / 4 + phi / 2))];
   }
 
   // Great-circle interpolation on the sphere; falls back to in-map interpolation across ±180°.
@@ -290,20 +287,12 @@ layout(std140) uniform solidUniforms {
     for (let i = 0; i < flat.length; i += 2) points.push(project(flat[i], flat[i + 1]));
     return points;
   };
-  const meridian = (lon, limit = 90, step = 1) => {
-    const pts = [];
-    for (let lat = -limit; lat <= limit; lat += step) pts.push(project(lon, lat));
-    return pts;
-  };
-  const westEdge = meridian(-180), eastEdge = meridian(180).reverse();
-  world.ocean = [[...westEdge, ...eastEdge]];
-  world.rim = [[...westEdge, ...eastEdge, westEdge[0]]];
-  for (let lat = -75; lat <= 75; lat += 15) {
-    const parallel = [];
-    for (let lon = -180; lon <= 180; lon += 3) parallel.push(project(lon, lat));
-    world.graticule.push(parallel);
-  }
-  for (let lon = -165; lon <= 165; lon += 15) world.graticule.push(meridian(lon, 80, 2));
+  // In Mercator, meridians and parallels are straight, so the world's outline is a rectangle.
+  const outline = [[-180, -MAX_LAT], [180, -MAX_LAT], [180, MAX_LAT], [-180, MAX_LAT]].map(([lon, lat]) => project(lon, lat));
+  world.ocean = [outline];
+  world.rim = [[...outline, outline[0]]];
+  for (let lat = -75; lat <= 75; lat += 15) world.graticule.push([project(-180, lat), project(180, lat)]);
+  for (let lon = -165; lon <= 165; lon += 15) world.graticule.push([project(lon, -80), project(lon, 80)]);
 
   let still = false;
   try { still = localStorage.getItem(STILL_KEY) === '1'; } catch { /* storage blocked */ }

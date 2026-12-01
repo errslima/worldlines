@@ -14,7 +14,7 @@ when something changes.
 
 | Area | State |
 | --- | --- |
-| Front page: approved worldlines in space and time, cut by a rising Equal Earth world map, glowing where they meet it | Live |
+| Front page: approved worldlines in space and time, cut by a rising Mercator world map, glowing where they meet it | Live |
 | A worldline's own page (`line/<id>`), opened by clicking its line, zoomed to it alone | Live |
 | Add page: birth stay, other stays, address search, live preview | Live |
 | Anonymous submission: public ID and secret claim code (copy, download) | Live |
@@ -46,10 +46,10 @@ when something changes.
 - **The map** (`static/assets/map.js`) shows all **approved** worldlines in space and time over a
   softly lit radial background. It **automatically centres on the places where worldlines exist**,
   zooming out as they spread; with none it shows Europe and the Atlantic.
-  - **No ground map.** The only map is the **"now" plane**: the whole world in the **Equal Earth
-    projection**, with quiet archival fills (ocean `--plane-ocean`, land `--plane-land`), a fine
+  - **No ground map.** The only map is the **"now" plane**: the whole world in the **Mercator
+    projection** (cut at ±85.05° like web maps, so the world is a square), with quiet archival fills (ocean `--plane-ocean`, land `--plane-land`), a fine
     hairline 15° graticule (`--plane-graticule`), crisp thin country borders (`--plane-border`),
-    coastlines and outer globe rim (`--plane-coast`), and no labels. Land writes depth first and
+    coastlines and the world's outer edge (`--plane-coast`), and no labels. Land writes depth first and
     ocean uses polygon depth bias so the two fills never stack alpha: the past shows softly dimmed
     below the plane, while the future rises clearly above it.
   - **Time** runs upward as altitude, from the earliest birth to today. The spatial floor frames a
@@ -129,8 +129,9 @@ when something changes.
     divides by the time between the last move and the lift, often 0 ms on phones, which flung
     the zoom to its limit. The zoom is the largest at which the volume's 8
     corners fit between the header and bottom controls at every bearing.
-  - **Coordinates:** Equal Earth x and y in km (on a sphere of 6,371 km), relative to the centre of
-    the floor, so precision holds at street level; altitude in the same km. The projection is
+  - **Coordinates:** Mercator x and y in km (on a sphere of 6,371 km, true scale at the equator, so
+    a projected km is shorter on the ground away from it: about 0.64 km at 50°), relative to the
+    centre of the floor, so precision holds at street level; altitude in the same km. The projection is
     `project()` in `map.js`.
   - **The world on the plane** is `static/assets/world.json`, built by `scripts/build-world.py`
     from [Natural Earth](https://www.naturalearthdata.com/) 1:50m (public domain) via
@@ -144,7 +145,7 @@ when something changes.
   - **History:** the first map was an OpenFreeMap ground map (MapLibre, Web Mercator) with the
     plane's borders taken from its tiles. On 2026-12-01 the owner dropped the ground map, switched
     to Equal Earth in deck.gl, and refined the cartography, compositing, camera lens, curves and
-    motion choreography.
+    motion choreography. Later that day the owner switched the plane to Mercator.
 - **Map stack:** [deck.gl](https://deck.gl/) 9 only (`Deck` with an `OrbitView`), vendored. No
   tiles or other map service.
 - **Styling:** colours come from tokens in `style.css` with light and dark sets: worldlines
