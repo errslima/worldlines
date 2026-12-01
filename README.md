@@ -71,7 +71,8 @@ when something changes.
   - **Lines:** each worldline derives its stops from `WorldlinePath.path` (Path rules below) and
     ends at its last stay (`today` when any stay runs "until now", or its final end date for a
     completed historical worldline). Stays
-    stand vertical with a small birth node at their start (and a faint anchor ring on the plane
+    stand vertical with a small birth node at their start (half its earlier diameter since
+    2026-12-01: radius 1.3 px at the fitted zoom, 0.6–9 px when zoomed; and a faint anchor ring on the plane
     before birth); moves curve smoothly out of vertical along great-circle arcs and ease back to
     vertical at the destination. Past stretches below the plane are bright (alpha ~245, drawn after
     the ocean fill but under the land veil, graticule, borders and coastlines) and the future

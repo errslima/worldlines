@@ -587,7 +587,7 @@ layout(std140) uniform solidUniforms {
       new deck.ScatterplotLayer({
         id: `birth-dots${suffix}`, data: past, getPosition: (d) => d.birth,
         radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'flat', ...band,
-        getRadius: (d) => km(focus(d.index) > 0 ? 3.4 : 2.6), radiusMinPixels: 1.2, radiusMaxPixels: 18,
+        getRadius: (d) => km(focus(d.index) > 0 ? 1.7 : 1.3), radiusMinPixels: .6, radiusMaxPixels: 9,
         getFillColor: (d) => [...base(d.index), alphaScale(d.index, 235, 255, 50)],
         ...common, pickable: pickable && common.pickable,
       }),
