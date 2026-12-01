@@ -92,9 +92,11 @@ when something changes.
     2026-12-01.)
   - **Land-veil prototype (`?land=1`, opt-in, being evaluated):** no blur; only land dims the
     past beneath it, while the sea and lakes stay see-through as without the switch. The land fill
-    is split around the past: part under the lines and a veil over them that holds back 55% of
-    their light, so land with no line beneath it looks unchanged. Ignored together with
-    `?glass=1`.
+    is split around the past: part under the lines and a veil over them that holds back 77.5% of
+    their light (55% at first; doubled on 2026-12-01 by halving the light let through). That is
+    more than the land fill's own alpha (75% dark, 71% light), so the veil carries all of the land
+    colour and land with no line beneath it is a little more opaque than without the switch.
+    Ignored together with `?glass=1`.
   - **Vector lines:** worldlines and their birth dots are flat strokes in their colour, like
     vector graphics, with no lighting or highlights; only the gradient around the present (below)
     shades them (the `SolidShading` deck.gl extension in `map.js`, which shades in the fragment

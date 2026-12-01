@@ -349,7 +349,9 @@ layout(std140) uniform solidUniforms {
   // land fill is split around the past: part of it under the lines, the rest over them as a veil,
   // so land with no line beneath it looks as before.
   const LAND = !GLASS && new URLSearchParams(location.search).has('land');
-  const LAND_VEIL = .55;  // share of a past line's light the land holds back
+  // Share of a past line's light the land holds back. Above the land fill's own alpha, the veil
+  // carries it all, and land with no line beneath it turns a little more opaque.
+  const LAND_VEIL = .775;
   if (GLASS) {
     // Blurred canvases need few pixels.
     for (const [name, pixels] of [['fills', true], ['deep', .6], ['mid', 1]]) {
@@ -560,7 +562,7 @@ layout(std140) uniform solidUniforms {
       // over land (preventing double-alpha occlusion over continents while filling lake holes).
       new deck.SolidPolygonLayer({
         id: 'land', data: world.land, getPolygon: (d) => d,
-        getFillColor: [...tokens.land, LAND ? Math.round(255 * (1 - (1 - landAlpha / 255) / (1 - LAND_VEIL))) : landAlpha],
+        getFillColor: [...tokens.land, LAND ? Math.max(0, Math.round(255 * (1 - (1 - landAlpha / 255) / (1 - LAND_VEIL)))) : landAlpha],
         ...planeStatic,
         parameters: { depthWriteEnabled: true, depthCompare: 'less' },
       }),
