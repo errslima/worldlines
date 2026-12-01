@@ -385,7 +385,7 @@ layout(std140) uniform solidUniforms {
     };
     // Worldlines are shaded tubes facing the camera; the map's lines lie flat on the plane like ink.
     const tubes = {
-      widthUnits: 'common', widthMinPixels: 1, widthMaxPixels: 48, capRounded: true, jointRounded: true, billboard: true,
+      widthUnits: 'common', widthMinPixels: .3, widthMaxPixels: 10, capRounded: true, jointRounded: true, billboard: true,
       extensions: [solid], solidPresentZ: planeZ, solidReach: GRADIENT_REACH * heightKm, solidGlow: 1,
     };
     const ink = { widthUnits: 'common', widthMinPixels: .3, widthMaxPixels: 24, capRounded: true, jointRounded: true, billboard: false };
@@ -435,7 +435,7 @@ layout(std140) uniform solidUniforms {
       new deck.PathLayer({
         id: 'past', data: present, getPath: (d) => d.past,
         getColor: (d) => [...base(d.index), alphaScale(d.index, 118, 175, 40)],
-        getWidth: (d) => km(focus(d.index) > 0 ? 3.8 : 2.9),
+        getWidth: (d) => km(focus(d.index) > 0 ? .76 : .58),
         ...tubes, ...common,
       }),
 
@@ -492,7 +492,7 @@ layout(std140) uniform solidUniforms {
       new deck.PathLayer({
         id: 'future', data: futures, getPath: (d) => d.path,
         getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 168 : 158, 235, 52)],
-        getWidth: (d) => km(focus(d.index) > 0 ? 3.9 : 3),
+        getWidth: (d) => km(focus(d.index) > 0 ? .78 : .6),
         ...tubes, ...common,
       }),
 
