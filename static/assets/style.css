@@ -110,6 +110,11 @@ code, .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 }
 .stage canvas:active, .preview-stage canvas:active { cursor: grabbing; }
 #map { position: absolute; inset: 0; background: var(--map-land); }
+.notice {
+  position: absolute; z-index: 1; top: 1rem; left: 50%; transform: translateX(-50%); margin: 0;
+  max-width: calc(100% - 2rem); padding: .5rem 1rem; border-radius: 999px; font-weight: 600;
+  background: color-mix(in srgb, var(--bg) 90%, transparent); border: 1px solid var(--line-strong);
+}
 #map .maplibregl-canvas { cursor: grab; }
 #map .maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--bg) 85%, transparent); color: var(--muted); }
 #map .maplibregl-ctrl-attrib a { color: inherit; }

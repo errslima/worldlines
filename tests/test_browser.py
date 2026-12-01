@@ -3,6 +3,8 @@
 Needs Chromium for Playwright: `uv run playwright install chromium-headless-shell`.
 Skipped when it is missing.
 """
+import base64
+
 import pytest
 from playwright.async_api import async_playwright, expect
 
@@ -90,8 +92,34 @@ async def pick_place(page, field, query, option_text):
     await option.dispatch_event('mousedown')
 
 
-async def test_add_and_moderate(site, browser):
-    context = await browser.new_context(accept_downloads=True)
+async def line_pixel(page):
+    """Where the (only) worldline is drawn on screen: a pixel in its colour, found in a screenshot."""
+    shot = await page.screenshot()
+    return await page.evaluate('''async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      const style = getComputedStyle(document.documentElement);
+      const colors = [1, 2, 3, 4, 5, 6].map((n) => style.getPropertyValue(`--line-${n}`).trim())
+        .map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)));
+      const top = document.getElementById('map').getBoundingClientRect().top;
+      for (let y = Math.ceil(top) + 5; y < image.height; y += 2) {
+        for (let x = 0; x < image.width; x += 2) {
+          const i = (y * image.width + x) * 4;
+          if (colors.some((c) => c.every((v, k) => Math.abs(v - data[i + k]) < 8))) return [x, y];
+        }
+      }
+      return null;
+    }''', base64.b64encode(shot).decode())
+
+
+async def test_add_edit_and_line_page(site, browser):
+    # Reduced motion: no rotation and the "now" plane stays at today, so the whole line is solid.
+    context = await browser.new_context(accept_downloads=True, reduced_motion='reduce')
     await context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=site.rstrip('/'))
     page = await context.new_page()
     errors = []
@@ -133,35 +161,55 @@ async def test_add_and_moderate(site, browser):
     await page.get_by_role('button', name='Add my worldline').click()
     await expect(page.locator('#done')).to_be_visible()
     code = await page.locator('#claim-code').inner_text()
+    public_id = await page.locator('#public-id').inner_text()
+    await expect(page.get_by_role('link', name='See your worldline')).to_have_attribute(
+        'href', site + 'line/' + public_id)
     await page.get_by_role('button', name='Copy').click()
     await expect(page.locator('#saved-status')).to_have_text('Copied to the clipboard.')
     assert await page.evaluate('navigator.clipboard.readText()') == code
     async with page.expect_download() as download:
         await page.get_by_role('button', name='Download as text file').click()
-    assert code in open(await (await download.value).path()).read()
+    saved = open(await (await download.value).path()).read()
+    assert code in saved and site + 'line/' + public_id in saved
 
+    # Published right away: the admin page lists it as approved, with nothing waiting.
     await page.goto(site + 'admin/')
     await page.get_by_label('Password').fill('local-test-only')
     await page.get_by_role('button', name='Log in').click()
+    await expect(page.locator('.items')).to_contain_text('No pending worldlines.')
+    await page.get_by_role('tab', name='Approved').click()
     item = page.locator('.item')
     await expect(item).to_have_count(1)
     await expect(item.locator('.timeline li')).to_have_count(3)
     await expect(item.locator('.timeline li').first).to_contain_text('1988 – 2006')
-    await item.get_by_role('button', name='Approve').click()
-    await expect(page.locator('.items')).to_contain_text('No pending worldlines.')
 
     [public] = await page.evaluate("fetch('../api/worldlines').then(r => r.json())")
     assert public['birth']['until'] == '2006'
     assert [c['from'] for c in public['chapters']] == ['2006', '2010-07-01']
 
-    # The front-page map picks up the approved worldline. Tiles are blocked to keep tests offline.
+    # The front-page map picks up the worldline. Tiles are blocked to keep tests offline.
     await page.route('https://tiles.openfreemap.org/**', lambda route: route.abort())
     await page.goto(site)
     await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
     await expect(page.locator('#map canvas')).to_have_count(2)  # MapLibre's and deck.gl's
     await page.wait_for_timeout(500)
 
-    # Edit with the claim code: the form opens filled in; saving sends it back to moderation.
+    # Clicking the line opens its own page, which shows it alone; a button leads back.
+    point = await line_pixel(page)
+    assert point, 'the worldline was not drawn'
+    await page.mouse.click(*point)
+    await expect(page).to_have_url(site + 'line/' + public_id)
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
+    await expect(page.locator('#missing')).to_be_hidden()
+    await page.get_by_role('link', name='All worldlines').click()
+    await expect(page).to_have_url(site)
+
+    await page.goto(site + 'line/0000000000')
+    await expect(page.locator('#missing')).to_have_text('This worldline is not on the map.')
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '0')
+
+    # Edit with the claim code: the form opens filled in; saved changes stay on the map.
+    await page.goto(site)
     await page.get_by_role('link', name='Edit my worldline').click()
     await page.get_by_label('Claim code').fill('wrong')
     await page.get_by_role('button', name='Open my worldline').click()
@@ -177,8 +225,12 @@ async def test_add_and_moderate(site, browser):
     await chapters.nth(1).get_by_role('button', name='Remove').click()  # the holiday
     await page.get_by_role('button', name='Save changes').click()
     await expect(page.locator('#edited-title')).to_have_text('Your changes have been saved')
+    await expect(page.locator('#edited-lead')).to_have_text('They are on the map now.')
+    await expect(page.get_by_role('link', name='See your worldline')).to_have_attribute(
+        'href', site + 'line/' + public_id)
 
     await page.goto(site + 'admin/')
+    await page.get_by_role('tab', name='Approved').click()
     item = page.locator('.item')
     await expect(item.locator('header time')).to_contain_text('Edited')
     await expect(item.locator('.timeline li')).to_have_count(2)
@@ -186,7 +238,7 @@ async def test_add_and_moderate(site, browser):
     await page.goto(site + 'edit/')
     await page.get_by_label('Claim code').fill(code)
     await page.get_by_role('button', name='Open my worldline').click()
-    await expect(page.locator('#form-lead')).to_contain_text('waiting for review')
+    await expect(page.locator('#form-lead')).to_contain_text('It is on the map now.')
     page.once('dialog', lambda dialog: dialog.accept())
     await page.get_by_role('button', name='Delete my worldline').click()
     await expect(page.locator('#edited-title')).to_have_text('Your worldline has been deleted')

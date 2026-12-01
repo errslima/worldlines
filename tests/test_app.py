@@ -69,26 +69,45 @@ async def test_pages_and_relative_redirects(client):
     assert (await client.get('/assets/add.js')).status == 200
 
 
-async def test_submit_review_and_publish(client):
+async def test_line_page(client):
+    response = await client.get('/line/2fqg6ahndk')
+    assert response.status == 200 and 'https://tiles.openfreemap.org' in response.headers['Content-Security-Policy']
+    assert '../assets/map.js' in await response.text()
+    for path in ('/line/2FQG6AHNDK', '/line/2fqg6ahnd', '/line/2fqg6ahndu', '/line/2fqg6ahndk/'):
+        assert (await client.get(path)).status == 404, path
+
+
+async def test_submissions_are_published_and_can_be_rejected(client):
     response = await post(client, '/api/worldlines', WORLDLINE)
     assert response.status == 201
     created = await response.json()
+    assert created['status'] == 'approved'
     assert re.fullmatch(r'[0-9a-hjkmnp-tv-z]{10}', created['id'])
     assert re.fullmatch(r'wl(-[0-9a-hjkmnp-tv-z]{4}){5}', created['claim_code'])
-    assert await (await client.get('/api/worldlines')).json() == []
-
-    await login(client)
-    queue = await (await client.get('/admin/api/worldlines?status=pending')).json()
-    assert queue['counts'] == {'pending': 1, 'approved': 0, 'rejected': 0}
-    [item] = queue['items']
-    assert 'claim_hash' not in item and created['claim_code'] not in str(item)
-    assert item['birth']['until'] == '2006'
-    assert [c['from'] for c in item['chapters']] == ['2006', '2010-07-01']  # stored sorted by start
-
-    response = await post(client, f"/admin/api/worldlines/{created['id']}", {'status': 'approved'})
-    assert response.status == 200
     [public] = await (await client.get('/api/worldlines')).json()
     assert public['id'] == created['id'] and public['chapters'][0]['to'] is None
+    assert [c['from'] for c in public['chapters']] == ['2006', '2010-07-01']  # stored sorted by start
+    assert await (await client.get(f"/api/worldlines/{created['id']}")).json() == public
+    # Colours follow the order of addition: a line's index matches in the list and on its own.
+    for _ in range(2):
+        await post(client, '/api/worldlines', WORLDLINE)
+    listed = await (await client.get('/api/worldlines')).json()
+    assert [w['index'] for w in listed] == [2, 1, 0] and listed[2]['id'] == created['id']
+    for w in listed:
+        assert (await (await client.get(f"/api/worldlines/{w['id']}")).json())['index'] == w['index']
+
+    await login(client)
+    listing = await (await client.get('/admin/api/worldlines?status=approved')).json()
+    assert listing['counts'] == {'pending': 0, 'approved': 3, 'rejected': 0}
+    item = listing['items'][2]
+    assert 'claim_hash' not in item and created['claim_code'] not in str(item)
+    assert item['birth']['until'] == '2006' and item['reviewed_at'] is None
+
+    response = await post(client, f"/admin/api/worldlines/{created['id']}", {'status': 'rejected'})
+    assert response.status == 200
+    assert created['id'] not in str(await (await client.get('/api/worldlines')).json())
+    response = await client.get(f"/api/worldlines/{created['id']}")
+    assert response.status == 404 and 'not on the map' in (await response.json())['error']
 
 
 async def test_birth_place_alone_is_a_worldline(client):
@@ -161,7 +180,6 @@ async def test_edit_and_delete_with_claim_code(client):
     created = await (await post(client, '/api/worldlines', WORLDLINE)).json()
     code = created['claim_code']
     await login(client)
-    await post(client, f"/admin/api/worldlines/{created['id']}", {'status': 'approved'})
 
     # Pasted codes are forgiven spaces, capitals and a missing prefix.
     for variant in (code, f'  {code.upper()} ', code.removeprefix('wl-').replace('-', '')):
@@ -171,13 +189,27 @@ async def test_edit_and_delete_with_claim_code(client):
     assert opened['id'] == created['id'] and opened['status'] == 'approved'
     assert opened['birth'] == WORLDLINE['birth'] and 'claim_hash' not in opened
 
-    # An edit replaces the worldline and sends it back to moderation.
+    # An edit replaces the worldline and stays on the map.
     edited = {**WORLDLINE, 'chapters': [WORLDLINE['chapters'][1]], 'code': code}
     response = await post(client, '/api/claim/save', edited)
-    assert response.status == 200 and (await response.json())['status'] == 'pending'
+    assert response.status == 200 and (await response.json())['status'] == 'approved'
+    [public] = await (await client.get('/api/worldlines')).json()
+    assert len(public['chapters']) == 1
+    [item] = (await (await client.get('/admin/api/worldlines?status=approved')).json())['items']
+    assert item['updated_at'] and item['reviewed_at'] is None
+
+    # A rejected worldline stays rejected when its owner edits it.
+    await post(client, f"/admin/api/worldlines/{created['id']}", {'status': 'rejected'})
+    response = await post(client, '/api/claim/save', {**edited, 'chapters': WORLDLINE['chapters']})
+    assert response.status == 200 and (await response.json())['status'] == 'rejected'
     assert await (await client.get('/api/worldlines')).json() == []
-    [item] = (await (await client.get('/admin/api/worldlines?status=pending')).json())['items']
-    assert len(item['chapters']) == 1 and item['updated_at'] and item['reviewed_at'] is None
+    [item] = (await (await client.get('/admin/api/worldlines?status=rejected')).json())['items']
+    assert len(item['chapters']) == 2 and item['reviewed_at']
+
+    # A worldline still waiting from before submissions were published goes on the map when edited.
+    await post(client, f"/admin/api/worldlines/{created['id']}", {'status': 'pending'})
+    response = await post(client, '/api/claim/save', edited)
+    assert (await response.json())['status'] == 'approved'
 
     invalid = {**edited, 'birth': {**WORLDLINE['birth'], 'date': '2999'}}
     assert (await post(client, '/api/claim/save', invalid)).status == 400

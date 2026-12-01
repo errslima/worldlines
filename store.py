@@ -37,14 +37,14 @@ class Store:
             self.db.execute('ALTER TABLE worldlines ADD COLUMN updated_at TEXT')
 
     def add(self, worldline_id, claim_hash, birth, chapters):
-        """Insert a pending worldline; raises sqlite3.IntegrityError if the id is taken."""
+        """Insert an approved worldline (the owner can reject it later); raises sqlite3.IntegrityError if the id is taken."""
         self.db.execute(
-            'INSERT INTO worldlines (id, claim_hash, birth, chapters, created_at) VALUES (?, ?, ?, ?, ?)',
+            "INSERT INTO worldlines (id, claim_hash, status, birth, chapters, created_at) VALUES (?, ?, 'approved', ?, ?, ?)",
             (worldline_id, claim_hash, json.dumps(birth), json.dumps(chapters), utc_now()))
 
     def list(self, status, limit=500):
         rows = self.db.execute(
-            'SELECT * FROM worldlines WHERE status = ? ORDER BY created_at DESC LIMIT ?', (status, limit))
+            'SELECT * FROM worldlines WHERE status = ? ORDER BY rowid DESC LIMIT ?', (status, limit))
         return [self._row(row) for row in rows]
 
     def counts(self):
@@ -52,15 +52,28 @@ class Store:
         counts.update(self.db.execute('SELECT status, COUNT(*) FROM worldlines GROUP BY status').fetchall())
         return counts
 
+    def get(self, worldline_id, status='approved'):
+        row = self.db.execute('SELECT * FROM worldlines WHERE id = ? AND status = ?', (worldline_id, status)).fetchone()
+        return self._row(row) if row else None
+
+    def rank(self, worldline_id):
+        """How many approved worldlines were added before this one (its colour on the map)."""
+        return self.db.execute(
+            "SELECT COUNT(*) FROM worldlines WHERE status = 'approved' "
+            'AND rowid < (SELECT rowid FROM worldlines WHERE id = ?)', (worldline_id,)).fetchone()[0]
+
     def find_by_claim(self, claim_hash):
         row = self.db.execute('SELECT * FROM worldlines WHERE claim_hash = ?', (claim_hash,)).fetchone()
         return self._row(row) if row else None
 
     def replace(self, worldline_id, birth, chapters):
-        """Save an edit; it goes back to the moderation queue."""
-        self.db.execute(
-            "UPDATE worldlines SET birth = ?, chapters = ?, status = 'pending', reviewed_at = NULL, updated_at = ? "
-            'WHERE id = ?', (json.dumps(birth), json.dumps(chapters), utc_now(), worldline_id))
+        """Save an edit and return its status: approved, unless the owner had rejected it."""
+        row = self.db.execute(
+            "UPDATE worldlines SET birth = ?, chapters = ?, updated_at = ?, "
+            "status = CASE status WHEN 'rejected' THEN 'rejected' ELSE 'approved' END, "
+            "reviewed_at = CASE status WHEN 'rejected' THEN reviewed_at END "
+            'WHERE id = ? RETURNING status', (json.dumps(birth), json.dumps(chapters), utc_now(), worldline_id)).fetchone()
+        return row['status']
 
     def delete(self, worldline_id):
         self.db.execute('DELETE FROM worldlines WHERE id = ?', (worldline_id,))

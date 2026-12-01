@@ -3,7 +3,11 @@
 // altitude (deck.gl). The view fits all worldlines. The cube itself isn't drawn: only a
 // transparent "now" plane, showing just the country borders, sweeps up through time. The past
 // is solid, the future faint, and markers on the plane show where everyone is.
+// Clicking a line opens its own page (line/<id>), where this same script shows that line alone.
 (() => {
+  // The site root, from this script's own URL (assets/map.js), so it works from any page depth.
+  const ROOT = new URL('../', document.currentScript.src);
+  const single = location.pathname.match(/\/line\/([0-9a-z]{10})$/)?.[1];
   const TILES = 'https://tiles.openfreemap.org/planet';
   const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
   const ATTRIBUTION = '<a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://www.openmaptiles.org/">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
@@ -70,7 +74,8 @@
 
   // The cube: a square floor (in Web Mercator metres) around all places, as tall as it is wide.
   function buildScene(worldlines) {
-    const paths = worldlines.map((worldline) => WorldlinePath.path(worldline)).filter((path) => path.length);
+    const shown = worldlines.map((worldline) => ({ ...worldline, path: WorldlinePath.path(worldline) })).filter((w) => w.path.length);
+    const paths = shown.map((w) => w.path);
     const places = paths.flat().map(([, place]) => [place.lon, place.lat]);
     const points = (places.length ? places : DEFAULT_AREA).map(toMercator);
     const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
@@ -81,7 +86,9 @@
     const now = WorldlinePath.now();
     const t0 = Math.min(now - 1, ...paths.map((path) => path[0][0]));
     const lines = paths.map((path) => path.map(([t, place]) => ({ t: (t - t0) / (now - t0), lon: place.lon, lat: place.lat })));
-    return { centre: toLngLat(centre), side, corners, lines, t0, now };
+    // A line's colour follows its place among all worldlines (index, oldest first), so it keeps it
+    // on its own page and as others are added.
+    return { centre: toLngLat(centre), side, corners, lines, ids: shown.map((w) => w.id), colors: shown.map((w) => w.index), t0, now };
   }
 
   // Altitude at time t (0 bottom, 1 top) above a point. deck.gl altitudes are real metres, which
@@ -100,7 +107,7 @@
     zoom: Math.max(-2, Math.min(22, zoom)),
   });
 
-  maplibregl.setWorkerUrl(new URL('assets/vendor/maplibre-gl-csp-worker.js', location.href).href);
+  maplibregl.setWorkerUrl(new URL('assets/vendor/maplibre-gl-csp-worker.js', ROOT).href);
   const map = new maplibregl.Map({
     container,
     style: mapStyle(tokens.map),
@@ -115,7 +122,18 @@
     maxPitch: 70,
     attributionControl: { compact: true },
   });
-  const overlay = new deck.MapboxOverlay({ interleaved: false, layers: [] });
+  // On the front page every line, its marker and halo open that line's own page.
+  const picked = (info) => info.object && scene.ids[info.layer.id === 'future' ? info.index : info.object.index];
+  const overlay = new deck.MapboxOverlay({
+    interleaved: false,
+    layers: [],
+    pickingRadius: 8,
+    onHover: (info) => { map.getCanvas().style.cursor = picked(info) ? 'pointer' : ''; },
+    onClick: (info) => {
+      const id = picked(info);
+      if (id) location.href = new URL(`line/${id}`, ROOT).href;
+    },
+  });
   map.addControl(overlay);
 
   // The now-plane is transparent apart from country borders and coastlines, drawn as lines at the
@@ -251,9 +269,10 @@
     const { corners, lines } = scene;
     const at = (p) => [p.lon, p.lat, altitude(p.t, p.lat)];
     const square = (t) => [...corners, corners[0]].map(([lon, lat]) => [lon, lat, altitude(t, lat)]);
-    const color = (index, alpha) => [...tokens.lines[index % tokens.lines.length], alpha];
+    const color = (index, alpha) => [...tokens.lines[scene.colors[index] % tokens.lines.length], alpha];
     // billboard: face the camera, so vertical stretches (staying in one place) stay visible.
     const pixels = { widthUnits: 'pixels', capRounded: true, jointRounded: true, billboard: true };
+    const pickable = !single;
     const triggers = { getColor: theme, getFillColor: theme };
     const past = lines.map((line, index) => {
       const marker = position(line, s);
@@ -262,7 +281,7 @@
     return [
       new deck.PathLayer({
         id: 'past', data: past, getPath: (d) => d.path,
-        getColor: (d) => color(d.index, 255), getWidth: 3, ...pixels, updateTriggers: triggers,
+        getColor: (d) => color(d.index, 255), getWidth: 3, ...pixels, pickable, updateTriggers: triggers,
       }),
       new deck.PathLayer({
         id: 'now-borders', data: planeBorders,
@@ -276,7 +295,7 @@
       }),
       new deck.PathLayer({
         id: 'future', data: lines, getPath: (line) => line.map(at),
-        getColor: (_, { index }) => color(index, 70), getWidth: 2, ...pixels, updateTriggers: triggers,
+        getColor: (_, { index }) => color(index, 70), getWidth: 2, ...pixels, pickable, updateTriggers: triggers,
       }),
       // The year the plane is at, riding along at its south-west corner.
       new deck.TextLayer({
@@ -289,11 +308,11 @@
       }),
       new deck.ScatterplotLayer({
         id: 'halos', data: past, getPosition: (d) => d.marker, radiusUnits: 'pixels', getRadius: 9,
-        getFillColor: (d) => color(d.index, 70), updateTriggers: triggers,
+        getFillColor: (d) => color(d.index, 70), pickable, updateTriggers: triggers,
       }),
       new deck.ScatterplotLayer({
         id: 'markers', data: past, getPosition: (d) => d.marker, radiusUnits: 'pixels', getRadius: 4.5,
-        getFillColor: (d) => color(d.index, 255), updateTriggers: triggers,
+        getFillColor: (d) => color(d.index, 255), pickable, updateTriggers: triggers,
       }),
     ];
   }
@@ -323,10 +342,13 @@
   });
   map.on('resize', fit);
 
-  fetch('api/worldlines')
-    .then((response) => (response.ok ? response.json() : []))
-    .catch(() => [])
-    .then((worldlines) => {
+  // The front page shows every approved worldline; a line's own page shows just that one.
+  fetch(new URL(single ? `api/worldlines/${single}` : 'api/worldlines', ROOT))
+    .then((response) => (response.ok ? response.json() : null))
+    .catch(() => null)
+    .then((data) => {
+      if (single && !data) document.getElementById('missing').hidden = false;
+      const worldlines = single ? [data].filter(Boolean) : data || [];
       scene = buildScene(worldlines);
       container.dataset.worldlines = String(scene.lines.length);
       fit();

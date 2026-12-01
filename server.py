@@ -19,6 +19,7 @@ from worldline import Invalid, clean
 STATIC = Path(__file__).parent / 'static'
 # Crockford base32 in lower case: no i, l, o or u.
 ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz'
+PUBLIC_ID = '{id:[0-9a-hjkmnp-tv-z]{10}}'
 SECURITY_HEADERS = {
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
                                "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -175,11 +176,21 @@ def create_app(db_path=None, places=None):
             return web.json_response({'error': 'Could not save. Please try again.'}, status=500)
         submit_limit.record(ip)
         submit_total.record('all')
-        return web.json_response({'id': worldline_id, 'claim_code': code, 'status': 'pending'}, status=201)
+        return web.json_response({'id': worldline_id, 'claim_code': code, 'status': 'approved'}, status=201)
+
+    # index: the line's place among approved worldlines, oldest first, so it keeps its colour.
+    def public(worldline, index):
+        return {'id': worldline['id'], 'index': index, 'birth': worldline['birth'], 'chapters': worldline['chapters']}
 
     async def approved(request):
-        items = [{'id': w['id'], 'birth': w['birth'], 'chapters': w['chapters']} for w in store.list('approved', 5000)]
-        return web.json_response(items)
+        total = store.counts()['approved']
+        return web.json_response([public(w, total - 1 - i) for i, w in enumerate(store.list('approved', 5000))])
+
+    async def approved_one(request):
+        worldline = store.get(request.match_info['id'])
+        if worldline is None:
+            raise json_error(web.HTTPNotFound, 'This worldline is not on the map.')
+        return web.json_response(public(worldline, store.rank(worldline['id'])))
 
     # Editing and deleting with the claim code. POST only, so codes stay out of URLs and logs.
     async def claimed(request):
@@ -214,8 +225,8 @@ def create_app(db_path=None, places=None):
             edited = clean(data)
         except Invalid as error:
             return web.json_response({'error': str(error)}, status=400)
-        store.replace(worldline['id'], edited['birth'], edited['chapters'])
-        return web.json_response({'id': worldline['id'], 'status': 'pending'})
+        status = store.replace(worldline['id'], edited['birth'], edited['chapters'])
+        return web.json_response({'id': worldline['id'], 'status': status})
 
     async def claim_delete(request):
         _, worldline = await claimed(request)
@@ -225,6 +236,8 @@ def create_app(db_path=None, places=None):
     app.on_response_prepare.append(security_headers)
     app.on_cleanup.append(close_places)
     app.router.add_get('/', page('index.html', {'Content-Security-Policy': MAP_CSP}))
+    # One worldline's own page: the same map, zoomed to that line alone.
+    app.router.add_get(f'/line/{PUBLIC_ID}', page('line.html', {'Content-Security-Policy': MAP_CSP}))
     app.router.add_get('/add', redirect('add/'))
     app.router.add_get('/add/', page('add.html'))
     # The edit page is the add page; add.js switches to editing on this path.
@@ -235,6 +248,7 @@ def create_app(db_path=None, places=None):
     app.router.add_get('/api/places', search_places)
     app.router.add_post('/api/worldlines', submit)
     app.router.add_get('/api/worldlines', approved)
+    app.router.add_get(f'/api/worldlines/{PUBLIC_ID}', approved_one)
     app.router.add_post('/api/claim', claim_open)
     app.router.add_post('/api/claim/save', claim_save)
     app.router.add_post('/api/claim/delete', claim_delete)

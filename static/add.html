@@ -53,7 +53,7 @@
       <div class="submit-row">
         <button type="submit" class="button primary" id="submit">Add my worldline</button>
         <button type="button" class="button secondary" id="delete" hidden>Delete my worldline</button>
-        <p class="fine" id="submit-note">New worldlines appear on the map after a short review.</p>
+        <p class="fine" id="submit-note">Your worldline appears on the map as soon as you add it.</p>
       </div>
       <p class="fine attribution">Place search: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, via <a href="https://photon.komoot.io/">Photon</a> by komoot.</p>
     </form>
@@ -69,7 +69,7 @@
 
   <main class="done" id="done" hidden>
     <h2 class="page-title" tabindex="-1" id="done-title">Your worldline has been added</h2>
-    <p class="lead">It will appear on the map once it has been reviewed.</p>
+    <p class="lead">It is on the map now. <a id="see-new" href="../">See your worldline</a></p>
     <dl class="ids">
       <dt>Public ID</dt>
       <dd><code id="public-id"></code></dd>
@@ -89,7 +89,7 @@
 
   <main class="done" id="edited" hidden>
     <h2 class="page-title" tabindex="-1" id="edited-title">Your changes have been saved</h2>
-    <p class="lead" id="edited-lead">Your worldline is back in the review queue and will reappear on the map once it has been approved.</p>
+    <p class="lead"><span id="edited-lead"></span> <a id="see-edited" href="../" hidden>See your worldline</a></p>
     <p><a href="../">Back to the worldlines project</a></p>
   </main>
 

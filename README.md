@@ -14,9 +14,10 @@ when something changes.
 | Area | State |
 | --- | --- |
 | Front page: world map with approved worldlines in a rotating space-time cube | Live |
+| A worldline's own page (`line/<id>`), opened by clicking its line, zoomed to it alone | Live |
 | Add page: birth stay, other stays, address search, live preview | Live |
 | Anonymous submission: public ID and secret claim code (copy, download) | Live |
-| Moderation queue and password-protected admin page | Live |
+| Approved automatically; password-protected admin page to reject afterwards | Live |
 | Edit or delete a worldline with its claim code (`/edit/`) | Live |
 | Email the claim code to myself | Deferred |
 | Link a worldline to an identity: Google login, or email and password | Deferred |
@@ -39,6 +40,11 @@ when something changes.
   - **Lines:** each worldline follows the Path rules below (no footprint on the ground map). The
     future is faint and the past solid, and a marker shows where the person is at the
     sweeping "now".
+  - **Colours:** a line's colour (`--line-1` … `--line-6`) follows its place among approved
+    worldlines, oldest first (the API's `index`), so it stays the same on the line's own page and
+    when others are added.
+  - **Clicking a line** (its past or future stretch, marker or halo, within 8 px) opens that
+    worldline's own page. The pointer turns into a hand over a line.
   - **The "now" plane is transparent except for country borders and coastlines,** drawn as
     light lines (`--map-plane-border`) at **half the worldlines' opacity**, at the plane's height,
     so each border on the plane sits right above the same border on the ground. A worldline's
@@ -79,6 +85,22 @@ when something changes.
   with light and dark sets. Worldline colours are `--line-1` … `--line-6`, and the cube and plane
   the plane's outline uses `--plane`. To restyle, change the tokens; to show more or less map detail,
   edit the layer list in `mapStyle()`.
+
+### A worldline's own page (`/line/<id>`)
+
+- The same map, cube and animation as the front page (`line.html` loads `map.js`, which reads the
+  ID from the path), showing **only that worldline**. Other lines are hidden.
+- **Zoomed to that line:** the cube's floor fits just its places (with the usual 25% margin and
+  2.5 km minimum), and time runs from its birth to today. A life in one city gets a street-level
+  map.
+- The header has the title and an **"All worldlines"** button back to the front page.
+- Lines can't be clicked here.
+- A worldline that isn't approved (rejected, deleted or a wrong ID) shows the empty default map
+  with "This worldline is not on the map."
+- The link is shareable: the public ID is not secret, and the page reveals nothing the front page
+  doesn't.
+- The add page's confirmation screen ("See your worldline"), the downloaded text file and the
+  edit confirmation link to it.
 
 ### Add page (`/add/`)
 
@@ -130,9 +152,10 @@ and the map must use it too.
   - The visitor enters their claim code. It is forgiving of pasted spaces, capitals, a missing
     `wl-` and the look-alikes o/i/l.
   - The add form opens filled in with their worldline and says whether it is on the map,
-    waiting for review or not approved.
-  - **Save changes** replaces the worldline, keeping its public ID and code. **An edit always
-    goes back to moderation** (`pending`, off the map) until it is approved again.
+    waiting for review (only worldlines from before auto-approval) or not approved.
+  - **Save changes** replaces the worldline, keeping its public ID and code. **An edit is
+    approved automatically**, unless the owner had rejected the worldline: then it stays
+    rejected, so editing can't undo a rejection.
   - **Delete my worldline** (after a confirmation) removes it permanently.
   - The edit page is `add.html` served at `edit/`; `add.js` switches to edit mode on that path.
   - Claim-code endpoints are POST-only, so codes never appear in URLs or logs.
@@ -143,7 +166,11 @@ and the map must use it too.
 
 ### Moderation
 
-- New worldlines are `pending`. Only `approved` ones are public (`GET /api/worldlines`).
+- **New worldlines are approved automatically** and appear on the map at once; so are edits
+  (see Editing). The owner reviews afterwards and can reject any of them. Only `approved` ones
+  are public (`GET /api/worldlines`). `reviewed_at` stays empty until the owner changes a status.
+- `pending` remains for worldlines submitted before auto-approval (2026-12-01) and for "Back to
+  pending" in the admin page.
 - `/admin/` is a password-only login for the owner, who sets the password themselves:
   `./deploy/set-admin-password.sh` prompts on the VPS and stores a scrypt hash in
   `/etc/worldlines/worldlines.env`. No password or hash is in the repo.
@@ -212,10 +239,11 @@ derived on the client.
 | Method | Path | |
 | --- | --- | --- |
 | GET | `api/places?q=…&lang=en` | Up to 6 address/city suggestions `{label, lat, lon, precision, osm}` (min. 3 characters) |
-| POST | `api/worldlines` | Submit `{birth, chapters, website}`; returns `201 {id, claim_code, status}`. Needs a same-origin `Origin` header. |
-| GET | `api/worldlines` | Approved worldlines `[{id, birth, chapters}]` |
+| POST | `api/worldlines` | Submit `{birth, chapters, website}`; returns `201 {id, claim_code, status: "approved"}`. Needs a same-origin `Origin` header. |
+| GET | `api/worldlines` | Approved worldlines `[{id, index, birth, chapters}]`, newest first. `index` is the line's place among approved worldlines, oldest first (its colour). |
+| GET | `api/worldlines/{id}` | One approved worldline `{id, index, birth, chapters}`; 404 otherwise |
 | POST | `api/claim` | `{code}` → that worldline `{id, status, birth, chapters, created_at, updated_at}`; 404 for a wrong code, 429 when locked out |
-| POST | `api/claim/save` | `{code, birth, chapters, website}` → replaces it and sets it back to `pending` |
+| POST | `api/claim/save` | `{code, birth, chapters, website}` → replaces it; returns `{id, status}` (`approved`, or `rejected` if it was) |
 | POST | `api/claim/delete` | `{code}` → deletes it |
 | GET | `api/health` | Liveness |
 | POST | `admin/api/login`, `admin/api/logout` | Admin session cookie |
@@ -232,17 +260,18 @@ derived on the client.
   The public instance is fair use with no guarantee: self-host Photon or use a paid hosted
   option if traffic grows. Nominatim's public instance forbids autocomplete.
 - `store.py`: SQLite storage. `admin.py`: login and moderation routes.
-- `static/index.html`, `add.html`, `admin.html`, `admin-login.html`: the pages.
+- `static/index.html`, `line.html` (a worldline's own page), `add.html`, `admin.html`,
+  `admin-login.html`: the pages.
 - `static/assets/`:
-  - `map.js`: front-page map, cube and animation
+  - `map.js`: map, cube and animation for the front page and a worldline's own page
   - `cube.js`: `WorldlineCube(canvas, lines)`, the canvas cube used for the add-page preview
   - `worldline.js`: path rules
   - `add.js`, `admin.js`, `admin-login.js`, `style.css`
   - `vendor/`: MapLibre and deck.gl
 - `tests/test_app.py`: API, validation, moderation and CSP tests.
-- `tests/test_browser.py`: Playwright tests (software WebGL) for the path rules, the full
-  add → moderate flow and the map picking up approved worldlines. Tiles are blocked, so it runs
-  offline.
+- `tests/test_browser.py`: Playwright tests (software WebGL) for the path rules and the full
+  flow: add, admin listing, the map picking up the worldline, clicking it to open its own page,
+  editing and deleting. Tiles are blocked, so it runs offline.
 - `deploy/`: systemd unit, deploy script, admin-password script, pinned `requirements.txt`.
 
 ## Development

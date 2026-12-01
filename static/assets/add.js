@@ -349,8 +349,9 @@
     try {
       const body = { website: form.elements.website.value, ...entry() };
       const data = claimCode ? await post('claim/save', { ...body, code: claimCode }) : await post('worldlines', body);
-      if (claimCode) showFinished('Your changes have been saved', 'Your worldline is back in the review queue and will reappear on the map once it has been approved.');
-      else showDone(data);
+      if (!claimCode) showDone(data);
+      else if (data.status === 'approved') showFinished('Your changes have been saved', 'They are on the map now.', data.id);
+      else showFinished('Your changes have been saved', 'Your worldline stays off the map.');
     } catch (error) {
       showError(error.message);
     } finally {
@@ -375,11 +376,17 @@
     return data;
   }
 
-  function showFinished(title, lead) {
-    for (const id of ['claim', 'add']) document.getElementById(id).hidden = true;
+  // A worldline's own page, where it is shown alone on the map.
+  const linePage = (id) => new URL(`../line/${id}`, location.href).href;
+
+  function showFinished(title, lead, id) {
+    for (const section of ['claim', 'add']) document.getElementById(section).hidden = true;
     document.getElementById('edited').hidden = false;
     document.getElementById('edited-title').textContent = title;
     document.getElementById('edited-lead').textContent = lead;
+    const see = document.getElementById('see-edited');
+    see.hidden = !id;
+    if (id) see.href = linePage(id);
     window.scrollTo(0, 0);
     document.getElementById('edited-title').focus();
   }
@@ -423,12 +430,14 @@
         const worldline = await post('claim', { code: claimInput.value });
         claimCode = claimInput.value;
         fill(worldline);
-        const shown = worldline.status === 'approved' ? 'It is on the map now.'
-          : worldline.status === 'pending' ? 'It is waiting for review.' : 'It was not approved for the map.';
+        const rejected = worldline.status === 'rejected';
+        const shown = rejected ? 'It was not approved for the map.'
+          : worldline.status === 'pending' ? 'It is waiting for review.' : 'It is on the map now.';
         document.getElementById('form-title').textContent = 'Edit my worldline';
-        document.getElementById('form-lead').textContent = `${shown} Change anything below and save. After saving, it is reviewed again before it shows on the map.`;
+        document.getElementById('form-lead').textContent = `${shown} Change anything below and save.`;
         submitButton.textContent = 'Save changes';
-        document.getElementById('submit-note').textContent = 'Saved changes appear on the map after a short review.';
+        document.getElementById('submit-note').textContent = rejected
+          ? 'It stays off the map after saving.' : 'Saved changes appear on the map right away.';
         deleteButton.hidden = false;
         claimSection.hidden = true;
         document.getElementById('add').hidden = false;
@@ -466,6 +475,7 @@
       new URL('../', location.href).href,
       '',
       `Public ID: ${id}`,
+      `Your worldline: ${linePage(id)}`,
       `Secret claim code: ${code}`,
       `Added: ${today}`,
       '',
@@ -477,6 +487,7 @@
     document.getElementById('add').hidden = true;
     document.getElementById('done').hidden = false;
     document.getElementById('public-id').textContent = id;
+    document.getElementById('see-new').href = linePage(id);
     document.getElementById('claim-code').textContent = code;
 
     document.getElementById('copy').addEventListener('click', async () => {
