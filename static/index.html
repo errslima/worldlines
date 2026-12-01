@@ -13,13 +13,24 @@
   <header class="bar">
     <h1><a href="./">The worldlines project</a></h1>
     <nav class="bar-links" aria-label="Your worldline">
+      <button type="button" class="filter-pill" id="filter-pill" popovertarget="filter" hidden></button>
       <button type="button" class="menu-button" popovertarget="menu" aria-label="Menu">
         <svg class="icon-menu" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         <svg class="icon-close" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
       </button>
       <div class="menu" id="menu" popover>
+        <button type="button" id="open-filter" popovertarget="filter">Filter</button>
         <a href="add/">Add my worldline</a>
         <a href="edit/">Edit my worldline</a>
+      </div>
+      <div class="filter-panel" id="filter" popover aria-label="Filter worldlines">
+        <div class="filter-head">
+          <span class="filter-title" id="filter-summary">All worldlines</span>
+          <button type="button" class="link" id="filter-clear" hidden>Clear selection</button>
+        </div>
+        <input type="search" class="filter-search" id="filter-search" placeholder="Search worldlines…" aria-label="Search worldlines" autocomplete="off" spellcheck="false">
+        <div class="filter-groups" id="filter-groups" role="group" aria-label="Groups" hidden></div>
+        <div class="filter-list" id="filter-list"></div>
       </div>
     </nav>
   </header>

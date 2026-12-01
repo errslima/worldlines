@@ -45,6 +45,14 @@
   const yearStart = document.getElementById('year-start');
   const yearEnd = document.getElementById('year-end');
   const stillToggle = document.getElementById('still');
+  const openFilter = document.getElementById('open-filter');
+  const filterPill = document.getElementById('filter-pill');
+  const filterPanel = document.getElementById('filter');
+  const filterSummary = document.getElementById('filter-summary');
+  const filterClear = document.getElementById('filter-clear');
+  const filterSearch = document.getElementById('filter-search');
+  const filterGroups = document.getElementById('filter-groups');
+  const filterList = document.getElementById('filter-list');
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 
@@ -254,7 +262,7 @@ layout(std140) uniform solidUniforms {
     return out;
   }
 
-  function buildScene(worldlines) {
+  function buildScene(worldlines, fitLifespan = false) {
     const clockNow = WorldlinePath.now();
     const shown = worldlines.map((worldline) => ({ ...worldline, path: WorldlinePath.path(worldline, clockNow) })).filter((w) => w.path.length);
     const paths = shown.map((w) => w.path);
@@ -264,7 +272,7 @@ layout(std140) uniform solidUniforms {
     const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
     const side = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), MIN_SPAN_KM) * 1.28;
     const heightKm = side * HEIGHT_RATIO;
-    const now = single && paths.length ? Math.max(...paths.map((path) => path[path.length - 1][0])) : clockNow;
+    const now = fitLifespan && paths.length ? Math.max(...paths.map((path) => path[path.length - 1][0])) : clockNow;
     const t0 = Math.min(now - 1, ...paths.map((path) => path[0][0]));
     const sweepMs = Math.max(MIN_SWEEP_MS, (now - t0) * (EASE_PEAK / MAX_YEARS_PER_SECOND) * 1000);
     const cycleMs = sweepMs + HOLD_MS + RESET_MS;
@@ -791,14 +799,183 @@ layout(std140) uniform solidUniforms {
   });
   new ResizeObserver(fit).observe(container);
 
+  // Additive filter over groups and individual worldlines (empty selection shows all).
+  let allWorldlines = [], allGroups = [];
+  const selected = new Set();
+  const groupButtons = new Map();
+  const lineBoxes = new Map();
+
+  const lineLabel = (w) => w.name || `${w.id} (anonymous)`;
+
+  function syncFilterUI() {
+    if (!filterPanel) return;
+    const active = selected.size > 0;
+    for (const group of allGroups) {
+      const btn = groupButtons.get(group.id);
+      if (btn) btn.setAttribute('aria-pressed', String(group.worldlines.every((id) => selected.has(id))));
+    }
+    for (const [id, box] of lineBoxes) box.checked = selected.has(id);
+
+    filterClear.hidden = !active;
+    filterSummary.textContent = active
+      ? `${selected.size} of ${allWorldlines.length} selected`
+      : `All worldlines (${allWorldlines.length})`;
+    if (openFilter) openFilter.textContent = active ? `Filter (${selected.size})` : 'Filter';
+    if (filterPill) {
+      filterPill.hidden = !active;
+      if (active) {
+        const activeGroups = allGroups.filter((g) => g.worldlines.every((id) => selected.has(id)));
+        const covered = new Set(activeGroups.flatMap((g) => g.worldlines));
+        const extra = [...selected].filter((id) => !covered.has(id));
+        if (activeGroups.length && !extra.length) {
+          filterPill.textContent = activeGroups.map((g) => g.name).join(' + ');
+        } else if (selected.size === 1) {
+          const only = allWorldlines.find((w) => selected.has(w.id));
+          filterPill.textContent = only ? (only.name || only.id) : '1 worldline';
+        } else {
+          filterPill.textContent = `${selected.size} worldlines`;
+        }
+      }
+    }
+  }
+
+  function syncFilterUrl() {
+    const url = new URL(location.href);
+    url.searchParams.delete('group');
+    url.searchParams.delete('lines');
+    if (selected.size > 0) {
+      const activeGroups = allGroups.filter((g) => g.worldlines.every((id) => selected.has(id)));
+      const covered = new Set(activeGroups.flatMap((g) => g.worldlines));
+      const extra = [...selected].filter((id) => !covered.has(id));
+      if (activeGroups.length) url.searchParams.set('group', activeGroups.map((g) => g.id).join(','));
+      if (extra.length) url.searchParams.set('lines', extra.join(','));
+    }
+    history.replaceState(null, '', url);
+  }
+
+  function applyScene(worldlines, fitLifespan) {
+    hoveredIndex = -1;
+    scene = buildScene(worldlines, fitLifespan);
+    shownYear = '';
+    container.dataset.worldlines = String(scene.lines.length);
+    if (timeline) {
+      timeline.hidden = scene.lines.length === 0;
+      if (yearStart) yearStart.textContent = String(Math.floor(scene.t0));
+      if (yearEnd) yearEnd.textContent = String(Math.floor(scene.now));
+    }
+  }
+
+  function applyFilter(userInitiated = false) {
+    const active = selected.size > 0;
+    const shownLines = active ? allWorldlines.filter((w) => selected.has(w.id)) : allWorldlines;
+    applyScene(shownLines, active);
+    if (reduceMotion.matches) {
+      elapsed = scene.sweepMs;
+      manualS = 1;
+    } else if (userInitiated) {
+      elapsed = 0;
+      if (!paused) manualS = null;
+    }
+    syncFilterUI();
+    if (userInitiated) syncFilterUrl();
+    fit();
+  }
+
+  function buildFilter() {
+    if (!filterPanel) return;
+    groupButtons.clear();
+    lineBoxes.clear();
+
+    filterGroups.hidden = allGroups.length === 0;
+    filterGroups.replaceChildren(...allGroups.map((group) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip';
+      btn.setAttribute('aria-pressed', 'false');
+      const title = document.createElement('span');
+      title.textContent = group.name;
+      const count = document.createElement('span');
+      count.className = 'count';
+      count.textContent = String(group.worldlines.length);
+      btn.append(title, count);
+      btn.addEventListener('click', () => {
+        const allIn = group.worldlines.every((id) => selected.has(id));
+        for (const id of group.worldlines) {
+          if (allIn) selected.delete(id);
+          else selected.add(id);
+        }
+        applyFilter(true);
+      });
+      groupButtons.set(group.id, btn);
+      return btn;
+    }));
+
+    const memberGroups = new Map();
+    for (const group of allGroups) {
+      for (const id of group.worldlines) {
+        const list = memberGroups.get(id) || [];
+        list.push(group.name.toLowerCase());
+        memberGroups.set(id, list);
+      }
+    }
+
+    filterList.replaceChildren(...allWorldlines.map((w) => {
+      const row = document.createElement('label');
+      row.className = 'filter-item';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      const dot = document.createElement('span');
+      dot.className = 'filter-dot';
+      dot.style.setProperty('--dot', `var(--line-${(w.index % 6) + 1})`);
+      const label = document.createElement('span');
+      label.className = 'filter-label';
+      if (w.name) {
+        label.textContent = w.name;
+      } else {
+        const idText = document.createElement('code');
+        idText.textContent = w.id;
+        const anon = document.createElement('span');
+        anon.className = 'filter-anon';
+        anon.textContent = ' (anonymous)';
+        label.append(idText, anon);
+      }
+      row.dataset.search = [lineLabel(w).toLowerCase(), w.id, ...(memberGroups.get(w.id) || [])].join(' ');
+      box.addEventListener('change', () => {
+        if (box.checked) selected.add(w.id);
+        else selected.delete(w.id);
+        applyFilter(true);
+      });
+      lineBoxes.set(w.id, box);
+      row.append(box, dot, label);
+      return row;
+    }));
+
+    filterClear?.addEventListener('click', () => {
+      selected.clear();
+      applyFilter(true);
+    });
+
+    filterSearch?.addEventListener('input', () => {
+      const q = filterSearch.value.trim().toLowerCase();
+      for (const row of filterList.children) {
+        row.hidden = q !== '' && !row.dataset.search.includes(q);
+      }
+    });
+  }
+
   const worldReady = fetch(new URL('assets/world.json', ROOT))
     .then((response) => (response.ok ? response.json() : null))
     .catch(() => null);
   const linesReady = fetch(new URL(single ? `api/worldlines/${single}` : 'api/worldlines', ROOT))
     .then((response) => (response.ok ? response.json() : null))
     .catch(() => null);
+  const groupsReady = single
+    ? Promise.resolve([])
+    : fetch(new URL('api/groups', ROOT))
+      .then((response) => (response.ok ? response.json() : []))
+      .catch(() => []);
 
-  Promise.all([worldReady, linesReady]).then(([worldData, lineData]) => {
+  Promise.all([worldReady, linesReady, groupsReady]).then(([worldData, lineData, groupData]) => {
     if (worldData) {
       world.land = worldData.land.map((polygon) => polygon.map(pairs));
       world.lakes = (worldData.lakes || []).map((polygon) => polygon.map(pairs));
@@ -813,14 +990,28 @@ layout(std140) uniform solidUniforms {
       name.hidden = false;
       document.title = `${lineData.name} · The worldlines project`;
     }
-    const worldlines = single ? [lineData].filter(Boolean) : lineData || [];
-    scene = buildScene(worldlines);
-    if (reduceMotion.matches) elapsed = scene.sweepMs;
-    container.dataset.worldlines = String(scene.lines.length);
-    if (timeline) {
-      timeline.hidden = scene.lines.length === 0;
-      if (yearStart) yearStart.textContent = String(Math.floor(scene.t0));
-      if (yearEnd) yearEnd.textContent = String(Math.floor(scene.now));
+    if (single) {
+      applyScene([lineData].filter(Boolean), true);
+      if (reduceMotion.matches) elapsed = scene.sweepMs;
+    } else {
+      allWorldlines = lineData || [];
+      const validIds = new Set(allWorldlines.map((w) => w.id));
+      allGroups = (groupData || [])
+        .map((g) => ({ ...g, worldlines: (g.worldlines || []).filter((id) => validIds.has(id)) }))
+        .filter((g) => g.worldlines.length > 0);
+      const params = new URLSearchParams(location.search);
+      for (const slug of (params.get('group') || '').split(',').filter(Boolean)) {
+        const group = allGroups.find((g) => g.id === slug);
+        if (group) group.worldlines.forEach((id) => selected.add(id));
+      }
+      for (const id of (params.get('lines') || '').split(',').filter(Boolean)) {
+        if (validIds.has(id)) selected.add(id);
+      }
+      buildFilter();
+      const active = selected.size > 0;
+      applyScene(active ? allWorldlines.filter((w) => selected.has(w.id)) : allWorldlines, active);
+      if (reduceMotion.matches) elapsed = scene.sweepMs;
+      syncFilterUI();
     }
     intro = reduceMotion.matches ? 1 : 0;
     ready = true;

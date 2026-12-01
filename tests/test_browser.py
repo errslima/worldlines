@@ -311,3 +311,78 @@ async def test_completed_worldline_stops_at_end_date(site, browser):
     await page.wait_for_timeout(300)
     assert await line_pixel(page) is not None
     assert errors == []
+
+
+async def test_filter_groups_and_anonymous_lines(site, browser):
+    context = await browser.new_context(reduced_motion='reduce')
+    page = await context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    await page.goto(site)
+
+    ids = await page.evaluate('''async ([porto, berlin, algarve]) => {
+      const add = async (name, birthYear, place) => {
+        const res = await fetch('api/worldlines', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name,
+            birth: { date: birthYear, place, until: null },
+            chapters: [],
+            website: '',
+          }),
+        });
+        return (await res.json()).id;
+      };
+      return {
+        freddie: await add('Freddie Mercury', '1946', porto),
+        melb: await add('Mel B', '1975', berlin),
+        anon: await add(null, '1999', algarve),
+      };
+    }''', [PORTO, BERLIN, ALGARVE])
+
+    # Create two groups in /admin/ and assign their members.
+    await page.goto(site + 'admin/')
+    await page.get_by_label('Password').fill('local-test-only')
+    await page.get_by_role('button', name='Log in').click()
+    for group_name in ('Queen', 'Spice Girls'):
+        await page.get_by_label('New group name').fill(group_name)
+        await page.get_by_role('button', name='Create group').click()
+        await expect(page.locator('#groups-bar')).to_contain_text(group_name)
+    await page.get_by_role('tab', name='Approved').click()
+    await page.locator('.item', has_text='Freddie Mercury').get_by_role('button', name='Queen').click()
+    await page.locator('.item', has_text='Mel B').get_by_role('button', name='Spice Girls').click()
+    await expect(page.locator('#groups-bar')).to_contain_text('Queen(1)')
+    await expect(page.locator('#groups-bar')).to_contain_text('Spice Girls(1)')
+
+    # Open the hamburger menu -> Filter, check anonymous formatting, additive toggles and Clear selection.
+    await page.goto(site)
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '3')
+    await expect(page.locator('#year-start')).to_have_text('1946')
+    await page.get_by_role('button', name='Menu').click()
+    await page.get_by_role('button', name='Filter').click()
+    await expect(page.locator('#filter')).to_be_visible()
+    await expect(page.locator('#filter-list')).to_contain_text(f"{ids['anon']} (anonymous)")
+
+    # Toggle Spice Girls -> narrows to 1 line (born 1975) and updates URL.
+    await page.locator('#filter-groups').get_by_role('button', name='Spice Girls').click()
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
+    await expect(page.locator('#year-start')).to_have_text('1975')
+    await expect(page.locator('#filter-pill')).to_have_text('Spice Girls')
+    assert 'group=spice-girls' in page.url
+
+    # Additively toggle Queen -> shows 2 lines (Spice Girls + Queen, earliest 1946).
+    await page.locator('#filter-groups').get_by_role('button', name='Queen').click()
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '2')
+    await expect(page.locator('#year-start')).to_have_text('1946')
+
+    # Additively check the anonymous line -> shows all 3.
+    await page.locator('.filter-item', has_text=f"{ids['anon']} (anonymous)").click()
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '3')
+
+    # Clear selection resets everything cleanly.
+    await page.get_by_role('button', name='Clear selection').click()
+    await expect(page.locator('#filter-clear')).to_be_hidden()
+    await expect(page.locator('#filter-pill')).to_be_hidden()
+    assert 'group=' not in page.url and 'lines=' not in page.url
+    assert errors == []

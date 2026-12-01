@@ -181,6 +181,9 @@ def create_app(db_path=None, places=None):
         total = store.counts()['approved']
         return web.json_response([public(w, total - 1 - i) for i, w in enumerate(store.list('approved', 5000))])
 
+    async def groups(request):
+        return web.json_response(store.list_groups(approved_only=True))
+
     async def approved_one(request):
         worldline = store.get(request.match_info['id'])
         if worldline is None:
@@ -244,6 +247,7 @@ def create_app(db_path=None, places=None):
     app.router.add_get('/api/places', search_places)
     app.router.add_post('/api/worldlines', submit)
     app.router.add_get('/api/worldlines', approved)
+    app.router.add_get('/api/groups', groups)
     app.router.add_get(f'/api/worldlines/{PUBLIC_ID}', approved_one)
     app.router.add_post('/api/claim', claim_open)
     app.router.add_post('/api/claim/save', claim_save)

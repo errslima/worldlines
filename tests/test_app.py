@@ -268,3 +268,43 @@ async def test_wrong_claim_codes_are_limited(client):
     assert (await post(client, '/api/claim', {'code': created['claim_code']})).status == 429
     response = await client.post('/api/claim', json={'code': created['claim_code']}, headers={'Origin': 'https://evil.test'})
     assert response.status == 403
+
+
+async def test_groups_admin_and_public_api(client):
+    w1 = await (await post(client, '/api/worldlines', {**WORLDLINE, 'name': 'Freddie'})).json()
+    w2 = await (await post(client, '/api/worldlines', {**WORLDLINE, 'name': 'Brian'})).json()
+    assert await (await client.get('/api/groups')).json() == []
+
+    # Only logged-in same-origin admin can manage groups.
+    assert (await post(client, '/admin/api/groups', {'name': 'Queen'})).status == 401
+    await login(client)
+    assert (await client.post('/admin/api/groups', json={'name': 'Queen'}, headers={'Origin': 'https://evil.test'})).status == 403
+    assert (await post(client, '/admin/api/groups', {'name': '   '})).status == 400
+    assert (await post(client, '/admin/api/groups', {'name': 'https://spam.test'})).status == 400
+
+    created = await (await post(client, '/admin/api/groups', {'name': 'Queen'})).json()
+    assert created['group'] == {'id': 'queen', 'name': 'Queen', 'worldlines': []}
+    # Duplicate group names (case-insensitive) are rejected.
+    assert (await post(client, '/admin/api/groups', {'name': 'queen'})).status == 400
+    # Empty groups stay out of the public filter list until at least one approved line is added.
+    assert await (await client.get('/api/groups')).json() == []
+
+    assert (await post(client, '/admin/api/groups/queen/members', {'worldline_id': w1['id'], 'member': True})).status == 200
+    assert (await post(client, '/admin/api/groups/queen/members', {'worldline_id': w2['id'], 'member': True})).status == 200
+    assert await (await client.get('/api/groups')).json() == [
+        {'id': 'queen', 'name': 'Queen', 'worldlines': [w1['id'], w2['id']]},
+    ]
+
+    # Rejecting a worldline hides it from the public group; removing membership works too.
+    await post(client, f"/admin/api/worldlines/{w2['id']}", {'status': 'rejected'})
+    assert await (await client.get('/api/groups')).json() == [
+        {'id': 'queen', 'name': 'Queen', 'worldlines': [w1['id']]},
+    ]
+    await post(client, '/admin/api/groups/queen/members', {'worldline_id': w1['id'], 'member': False})
+    assert await (await client.get('/api/groups')).json() == []
+
+    # Deleting a group keeps the worldlines themselves on the map.
+    await post(client, '/admin/api/groups/queen/members', {'worldline_id': w1['id'], 'member': True})
+    assert (await post(client, '/admin/api/groups/queen/delete', {})).status == 200
+    assert await (await client.get('/api/groups')).json() == []
+    assert [w['id'] for w in await (await client.get('/api/worldlines')).json()] == [w1['id']]

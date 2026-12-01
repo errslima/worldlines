@@ -80,6 +80,21 @@ def clean_name(value):
     return text or None
 
 
+def clean_group_name(value):
+    """An admin-defined group name: non-empty, up to MAX_NAME characters, no control characters or links."""
+    name = clean_name(value)
+    if not name:
+        raise Invalid('Group name: enter a name.')
+    return name
+
+
+def group_slug(name):
+    """URL-safe identifier derived from a group name (e.g. 'Spice Girls' -> 'spice-girls')."""
+    ascii_text = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode()
+    slug = re.sub(r'[^a-z0-9]+', '-', ascii_text.lower()).strip('-')[:40].strip('-')
+    return slug or 'group'
+
+
 def clean(data):
     """Return a normalised worldline or raise Invalid with a message for the visitor."""
     if not isinstance(data, dict) or not isinstance(data.get('birth'), dict):

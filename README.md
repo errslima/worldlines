@@ -19,6 +19,7 @@ when something changes.
 | Add page: birth stay, other stays, address search, live preview | Live |
 | Anonymous submission: public ID and secret claim code (copy, download) | Live |
 | Optional public name beside a worldline (zoom in or hover to see it) | Live |
+| Filter menu & admin-defined groups (additive group & individual line toggles) | Live |
 | Approved automatically; password-protected admin page to reject afterwards | Live |
 | Edit or delete a worldline with its claim code (`/edit/`) | Live |
 | Email the claim code to myself | Deferred |
@@ -29,9 +30,16 @@ when something changes.
 ### Front page (`/`)
 
 - A translucent header floating over the full-bleed stage, reading **"The worldlines project"**
-  top left, with a round **menu button** (hamburger icon, a cross while open) top right. It opens
-  a small popover (the native `popover` attribute, closed by Esc or a tap outside) with **"Add my
-  worldline"** and **"Edit my worldline"**.
+  top left, with a round **menu button** (hamburger icon, a cross while open) top right (plus an
+  active-filter pill beside it whenever a filter is set). It opens
+  a small popover (the native `popover` attribute, closed by Esc or a tap outside) with **"Filter"**,
+  **"Add my worldline"** and **"Edit my worldline"**.
+  - **Filter popover:** opens from **"Filter"** (or the active-filter pill). Has a **"Clear
+    selection"** reset button, a search box, **additive group toggle chips** (`GET /api/groups`,
+    defined by the owner in `/admin/`), and **additive checkboxes** for individual worldlines (each
+    with its line colour dot; anonymous worldlines show `<id> (anonymous)`). An empty selection
+    shows all approved worldlines; selecting groups and/or lines reframes the spatial floor and
+    time span to the selection and syncs `?group=…&lines=…` in the URL.
 - Apart from the header, only the map, the year with its compact timeline scrubber and play/pause
   control, and the **"Keep the map still"** toggle: no other text (the compact attribution aside)
   and no link back to the 1f517 projects index.
@@ -230,8 +238,10 @@ and the map must use it too.
   pending" in the admin page.
 - `/admin/` is a password-only login for the owner, who sets the password themselves. Only a
   scrypt hash is stored, outside the repo. No password or hash is in the repo.
-- The admin page has Pending, Approved and Rejected tabs. Each card shows the birth date and
-  every stay with dates and an OpenStreetMap link. Edited worldlines show "Edited <time>".
+- The admin page has a **Groups** bar (create or delete named groups) above the Pending, Approved
+  and Rejected tabs. Each card shows the birth date, every stay with dates and an OpenStreetMap
+  link, and toggleable group chips to assign or remove the worldline from any group. Edited
+  worldlines show "Edited <time>".
   Actions: Approve, Reject, Back to pending, and **Remove name** for a named worldline (it stays on
   the map without its name; its owner could add a name again by editing).
 - Sessions last 8 hours (in memory, so a restart logs out). There are 5 failed logins per IP
@@ -297,15 +307,19 @@ derived on the client.
 | GET | `api/places?q=…&lang=en` | Up to 6 address/city suggestions `{label, lat, lon, precision, osm}` (min. 3 characters) |
 | POST | `api/worldlines` | Submit `{name, birth, chapters, website}` (`name` optional); returns `201 {id, claim_code, status: "approved"}`. Needs a same-origin `Origin` header. |
 | GET | `api/worldlines` | Approved worldlines `[{id, index, name, birth, chapters}]`, newest first. `index` is the line's place among approved worldlines, oldest first (its colour). |
+| GET | `api/groups` | Public groups with at least one approved member `[{id, name, worldlines}]` |
 | GET | `api/worldlines/{id}` | One approved worldline `{id, index, name, birth, chapters}`; 404 otherwise |
 | POST | `api/claim` | `{code}` → that worldline `{id, status, name, birth, chapters, created_at, updated_at}`; 404 for a wrong code, 429 when locked out |
 | POST | `api/claim/save` | `{code, name, birth, chapters, website}` → replaces it; returns `{id, status}` (`approved`, or `rejected` if it was) |
 | POST | `api/claim/delete` | `{code}` → deletes it |
 | GET | `api/health` | Liveness |
 | POST | `admin/api/login`, `admin/api/logout` | Admin session cookie |
-| GET | `admin/api/worldlines?status=pending` | `{items, counts}` (admin) |
+| GET | `admin/api/worldlines?status=pending` | `{items, counts, groups}` (admin) |
 | POST | `admin/api/worldlines/{id}` | `{status}`: approve, reject or reset (admin) |
 | POST | `admin/api/worldlines/{id}/remove-name` | Remove a worldline's public name (admin) |
+| POST | `admin/api/groups` | `{name}` → create a group `{group, groups}` (admin) |
+| POST | `admin/api/groups/{id}/delete` | Delete a group, keeping its worldlines (admin) |
+| POST | `admin/api/groups/{id}/members` | `{worldline_id, member}` → add or remove a member (admin) |
 
 ## Code map
 

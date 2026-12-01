@@ -15,6 +15,7 @@ from pathlib import Path
 from aiohttp import web
 
 from store import STATUSES
+from worldline import Invalid, clean_group_name, group_slug
 
 STATIC = Path(__file__).parent / 'static'
 COOKIE = 'worldlines_admin'
@@ -110,7 +111,8 @@ def install_admin(app, store, get_ip, same_origin, base_path):
         status = request.query.get('status', 'pending')
         if status not in STATUSES:
             raise web.HTTPBadRequest(headers=HEADERS)
-        return web.json_response({'items': store.list(status), 'counts': store.counts()}, headers=HEADERS)
+        return web.json_response(
+            {'items': store.list(status), 'counts': store.counts(), 'groups': store.list_groups()}, headers=HEADERS)
 
     async def review(request):
         same_origin(request)
@@ -132,6 +134,39 @@ def install_admin(app, store, get_ip, same_origin, base_path):
             raise web.HTTPNotFound(headers=HEADERS)
         return web.json_response({'ok': True}, headers=HEADERS)
 
+    async def create_group(request):
+        same_origin(request)
+        require(request)
+        try:
+            raw_name = (await request.json()).get('name')
+            name = clean_group_name(raw_name)
+            group = store.create_group(group_slug(name), name)
+        except (ValueError, AttributeError, Invalid) as error:
+            message = str(error) if isinstance(error, (Invalid, ValueError)) and str(error) else 'Unexpected request.'
+            return web.json_response({'error': message}, status=400, headers=HEADERS)
+        return web.json_response({'group': group, 'groups': store.list_groups()}, status=201, headers=HEADERS)
+
+    async def delete_group(request):
+        same_origin(request)
+        require(request)
+        if not store.delete_group(request.match_info['id']):
+            raise web.HTTPNotFound(headers=HEADERS)
+        return web.json_response({'ok': True, 'groups': store.list_groups()}, headers=HEADERS)
+
+    async def group_member(request):
+        same_origin(request)
+        require(request)
+        try:
+            body = await request.json()
+            worldline_id, member = body.get('worldline_id'), body.get('member')
+        except (ValueError, AttributeError):
+            worldline_id, member = None, None
+        if not isinstance(worldline_id, str) or not isinstance(member, bool):
+            raise web.HTTPBadRequest(headers=HEADERS)
+        if not store.set_group_member(request.match_info['id'], worldline_id, member):
+            raise web.HTTPNotFound(headers=HEADERS)
+        return web.json_response({'ok': True, 'groups': store.list_groups()}, headers=HEADERS)
+
     app.router.add_get('/admin', redirect)
     app.router.add_get('/admin/', page)
     app.router.add_post('/admin/api/login', login)
@@ -139,3 +174,6 @@ def install_admin(app, store, get_ip, same_origin, base_path):
     app.router.add_get('/admin/api/worldlines', worldlines)
     app.router.add_post('/admin/api/worldlines/{id}', review)
     app.router.add_post('/admin/api/worldlines/{id}/remove-name', remove_name)
+    app.router.add_post('/admin/api/groups', create_group)
+    app.router.add_post('/admin/api/groups/{id}/delete', delete_group)
+    app.router.add_post('/admin/api/groups/{id}/members', group_member)

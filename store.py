@@ -18,6 +18,17 @@ CREATE TABLE IF NOT EXISTS worldlines (
     name TEXT
 );
 CREATE INDEX IF NOT EXISTS worldlines_status ON worldlines (status, created_at);
+CREATE TABLE IF NOT EXISTS groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS group_members (
+    group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    worldline_id TEXT NOT NULL REFERENCES worldlines(id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, worldline_id)
+);
+CREATE INDEX IF NOT EXISTS group_members_worldline ON group_members (worldline_id);
 """
 
 
@@ -32,6 +43,7 @@ class Store:
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.execute('PRAGMA foreign_keys=ON')
         self.db.executescript(SCHEMA)
         columns = {row['name'] for row in self.db.execute('PRAGMA table_info(worldlines)')}
         if 'updated_at' not in columns:  # databases from before editing existed
@@ -91,6 +103,49 @@ class Store:
         cursor = self.db.execute(
             'UPDATE worldlines SET status = ?, reviewed_at = ? WHERE id = ?', (status, utc_now(), worldline_id))
         return cursor.rowcount == 1
+
+    def create_group(self, base_slug, name):
+        """Create a named group with a unique slug; raises ValueError if the name is already taken."""
+        if self.db.execute('SELECT 1 FROM groups WHERE name = ? COLLATE NOCASE', (name,)).fetchone():
+            raise ValueError('A group with this name already exists.')
+        suffix = 1
+        while True:
+            slug = base_slug if suffix == 1 else f'{base_slug}-{suffix}'
+            try:
+                self.db.execute('INSERT INTO groups (id, name, created_at) VALUES (?, ?, ?)', (slug, name, utc_now()))
+                return {'id': slug, 'name': name, 'worldlines': []}
+            except sqlite3.IntegrityError:
+                if self.db.execute('SELECT 1 FROM groups WHERE name = ? COLLATE NOCASE', (name,)).fetchone():
+                    raise ValueError('A group with this name already exists.') from None
+                suffix += 1
+
+    def delete_group(self, group_id):
+        return self.db.execute('DELETE FROM groups WHERE id = ?', (group_id,)).rowcount == 1
+
+    def set_group_member(self, group_id, worldline_id, member):
+        if not self.db.execute('SELECT 1 FROM groups WHERE id = ?', (group_id,)).fetchone():
+            return False
+        if not self.db.execute('SELECT 1 FROM worldlines WHERE id = ?', (worldline_id,)).fetchone():
+            return False
+        if member:
+            self.db.execute('INSERT OR IGNORE INTO group_members (group_id, worldline_id) VALUES (?, ?)',
+                            (group_id, worldline_id))
+        else:
+            self.db.execute('DELETE FROM group_members WHERE group_id = ? AND worldline_id = ?',
+                            (group_id, worldline_id))
+        return True
+
+    def list_groups(self, approved_only=False):
+        groups = self.db.execute('SELECT id, name FROM groups ORDER BY rowid ASC').fetchall()
+        where = "WHERE w.status = 'approved'" if approved_only else ''
+        rows = self.db.execute(
+            'SELECT gm.group_id, gm.worldline_id FROM group_members gm '
+            f'JOIN worldlines w ON w.id = gm.worldline_id {where} ORDER BY w.rowid ASC').fetchall()
+        members = {}
+        for row in rows:
+            members.setdefault(row['group_id'], []).append(row['worldline_id'])
+        result = [{'id': g['id'], 'name': g['name'], 'worldlines': members.get(g['id'], [])} for g in groups]
+        return [g for g in result if g['worldlines']] if approved_only else result
 
     @staticmethod
     def _row(row):
