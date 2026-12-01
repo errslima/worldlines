@@ -489,8 +489,8 @@ async def test_frosted_glass_prototype_is_opt_in(site, browser):
     assert errors == []
 
 
-async def test_land_veil_prototype_is_opt_in(site, browser):
-    # ?land=1 veils the past under land only; it draws on the one canvas, without errors.
+async def test_land_veil_draws_without_errors(site, browser):
+    # The land veil over the past draws on the one canvas, without errors.
     page = await browser.new_page()
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -502,10 +502,8 @@ async def test_land_veil_prototype_is_opt_in(site, browser):
         body: JSON.stringify({ birth: { date: '1950', place: porto, until: null }, chapters: [], website: '' }),
       });
     }''', PORTO)
-    await page.goto(site + '?land=1')
+    await page.goto(site)
     await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
     await page.wait_for_timeout(500)
     assert await page.locator('#map canvas').count() == 1
-    await page.get_by_role('button', name='Menu').click()
-    assert 'land=1' in page.url
     assert errors == []

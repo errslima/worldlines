@@ -345,12 +345,11 @@ layout(std140) uniform solidUniforms {
   const GLASS_WIDEN = { mid: 1.6, deep: 2.4 };
   const glass = {};
 
-  // Prototype (?land=1): only land dims the past beneath it, while the sea stays see-through. The
-  // land fill is split around the past: part of it under the lines, the rest over them as a veil,
-  // so land with no line beneath it looks as before.
-  const LAND = !GLASS && new URLSearchParams(location.search).has('land');
+  // Only land dims the past beneath it, while the sea stays see-through: the land fill is split
+  // around the past, part of it under the lines and the rest over them as a veil (not with ?glass=1).
+  const LAND = !GLASS;
   // Share of a past line's light the land holds back. Above the land fill's own alpha, the veil
-  // carries it all, and land with no line beneath it turns a little more opaque.
+  // carries it all, and the land is a little more opaque than its fill alone.
   const LAND_VEIL = .775;
   if (GLASS) {
     // Blurred canvases need few pixels.
@@ -581,8 +580,8 @@ layout(std140) uniform solidUniforms {
     ];
 
     // Past worldlines and birth dots are bright beneath the plane, so each line seems to grow as the
-    // plane rises; they darken away from the present. They are drawn after the map's fills, which
-    // would hide most of them, but under its graticule, borders and coastlines. `band` limits them to
+    // plane rises; they darken away from the present. They are drawn after the ocean, under the
+    // land's veil and under the map's graticule, borders and coastlines. `band` limits them to
     // a range of depth (picking ignores it), and `widen` thickens them.
     const pastLayers = (suffix, band, pickable, widen = 1) => [
       new deck.ScatterplotLayer({

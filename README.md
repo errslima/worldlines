@@ -74,7 +74,7 @@ when something changes.
     stand vertical with a small birth node at their start (and a faint anchor ring on the plane
     before birth); moves curve smoothly out of vertical along great-circle arcs and ease back to
     vertical at the destination. Past stretches below the plane are bright (alpha ~245, drawn after
-    the map's land and ocean fills but under its graticule, borders and coastlines) and the future
+    the ocean fill but under the land veil, graticule, borders and coastlines) and the future
     stretches above it faint (alpha ~62, a little thinner), so each line seems to grow as the plane
     rises, as in the first versions of the map. (From 2026-11-30 to 2026-12-01 it was the reverse:
     a soft past, dimmed further by the map, under a clear future.) Once the plane rises past a completed worldline's end, its glowing present
@@ -90,13 +90,13 @@ when something changes.
     so they keep their light. Blurred canvases render at fewer pixels. Without the switch the map
     is unchanged. (An earlier fake frost with haze and tint and no blur was reverted on
     2026-12-01.)
-  - **Land-veil prototype (`?land=1`, opt-in, being evaluated):** no blur; only land dims the
-    past beneath it, while the sea and lakes stay see-through as without the switch. The land fill
-    is split around the past: part under the lines and a veil over them that holds back 77.5% of
-    their light (55% at first; doubled on 2026-12-01 by halving the light let through). That is
-    more than the land fill's own alpha (75% dark, 71% light), so the veil carries all of the land
-    colour and land with no line beneath it is a little more opaque than without the switch.
-    Ignored together with `?glass=1`.
+  - **Land veil (default since 2026-12-01):** so the past reads as under the map, only land dims
+    the past beneath it, with no blur, while the sea and lakes stay see-through. The land fill is
+    split around the past: part under the lines and a veil over them that holds back 77.5% of
+    their light (tried behind `?land=1` at 55% first, then doubled by halving the light let
+    through). That is more than the land fill's own alpha (75% dark, 71% light), so the veil
+    carries all of the land colour, and the land is a little more opaque than its fill alone.
+    Not drawn with `?glass=1`.
   - **Vector lines:** worldlines and their birth dots are flat strokes in their colour, like
     vector graphics, with no lighting or highlights; only the gradient around the present (below)
     shades them (the `SolidShading` deck.gl extension in `map.js`, which shades in the fragment
