@@ -344,6 +344,12 @@ layout(std140) uniform solidUniforms {
   // Blurring spreads a thin line's light thin, so the blurred bands draw wider lines.
   const GLASS_WIDEN = { mid: 1.6, deep: 2.4 };
   const glass = {};
+
+  // Prototype (?land=1): only land dims the past beneath it, while the sea stays see-through. The
+  // land fill is split around the past: part of it under the lines, the rest over them as a veil,
+  // so land with no line beneath it looks as before.
+  const LAND = !GLASS && new URLSearchParams(location.search).has('land');
+  const LAND_VEIL = .55;  // share of a past line's light the land holds back
   if (GLASS) {
     // Blurred canvases need few pixels.
     for (const [name, pixels] of [['fills', true], ['deep', .6], ['mid', 1]]) {
@@ -548,12 +554,13 @@ layout(std140) uniform solidUniforms {
       });
     }
 
+    const landAlpha = dark ? 192 : 182;
     const fills = [
       // The "now" plane: land writes depth first, and ocean uses depthBias so it never paints
       // over land (preventing double-alpha occlusion over continents while filling lake holes).
       new deck.SolidPolygonLayer({
         id: 'land', data: world.land, getPolygon: (d) => d,
-        getFillColor: [...tokens.land, dark ? 192 : 182],
+        getFillColor: [...tokens.land, LAND ? Math.round(255 * (1 - (1 - landAlpha / 255) / (1 - LAND_VEIL))) : landAlpha],
         ...planeStatic,
         parameters: { depthWriteEnabled: true, depthCompare: 'less' },
       }),
@@ -665,7 +672,12 @@ layout(std140) uniform solidUniforms {
       }),
     ];
 
-    if (!GLASS) return { main: [...fills, ...pastLayers('', {}, true), ...rest] };
+    const veil = LAND ? [new deck.SolidPolygonLayer({
+      id: 'land-veil', data: world.land, getPolygon: (d) => d,
+      getFillColor: [...tokens.land, Math.round(255 * LAND_VEIL)],
+      ...planeStatic, parameters: NO_DEPTH,
+    })] : [];
+    if (!GLASS) return { main: [...fills, ...pastLayers('', {}, true), ...veil, ...rest] };
     const [near, far] = GLASS_EDGES.map((edge) => planeZ - edge * heightKm);
     const soft = GLASS_SOFT * heightKm;
     return {
