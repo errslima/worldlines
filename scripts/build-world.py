@@ -103,13 +103,17 @@ def land_polygons(arcs, geometry):
     polygons = []
     for polygon in geometry['arcs']:
         outer = unwrap(ring_points(arcs, polygon[0]))
-        xs = [x for x, _ in outer]
-        if min(xs) >= -180 and max(xs) <= 180:
-            polygons.append([flat(outer)] + [flat(ring_points(arcs, ring)) for ring in polygon[1:]])
-            continue
-        if abs(outer[-1][0] - outer[0][0]) > 180:  # winds around a pole: close it along the pole
+        # Winds around a pole (Antarctica runs from exactly -180° to 180°): close it along the pole.
+        # Otherwise the fill closes in a straight line short of the map's edge and crosses the coast.
+        if abs(outer[-1][0] - outer[0][0]) > 180:
             pole = -90 if sum(y for _, y in outer) < 0 else 90
             outer += [(outer[-1][0], pole), (outer[0][0], pole)]
+        xs = [x for x, _ in outer]
+        if min(xs) >= -180 and max(xs) <= 180:
+            # Holes lying on a pole are only the pole's line, with no area, outside the closed ring.
+            holes = [ring_points(arcs, ring) for ring in polygon[1:]]
+            polygons.append([flat(outer)] + [flat(hole) for hole in holes if any(abs(y) < 90 for _, y in hole)])
+            continue
         for k in range(-2, 3):
             low, high = k * 360 - 180, k * 360 + 180
             piece = clip(outer, lambda p: p[0] >= low, at_x(low))
