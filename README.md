@@ -4,7 +4,8 @@ Live at <https://1f517.com/worldlines/>.
 
 A worldline is the path a person takes through space and time. People add theirs (where and
 when they were born, and every place they have lived since) anonymously. The site draws them
-in a space-time cube: a map on the floor, with time running upward.
+in space and time, with time running upward, and a see-through map of the world rising through
+them as the present.
 
 This README is the project's source of truth for requirements and decisions. Keep it current
 when something changes.
@@ -13,7 +14,7 @@ when something changes.
 
 | Area | State |
 | --- | --- |
-| Front page: world map with approved worldlines in a rotating space-time cube | Live |
+| Front page: approved worldlines in space and time, cut by a rising world plane with glowing hotspots | Live |
 | A worldline's own page (`line/<id>`), opened by clicking its line, zoomed to it alone | Live |
 | Add page: birth stay, other stays, address search, live preview | Live |
 | Anonymous submission: public ID and secret claim code (copy, download) | Live |
@@ -28,71 +29,72 @@ when something changes.
 
 - A header reading **"The worldlines project"** top left, and an **"Add my worldline"**
   button top right that links to the add page.
-- Apart from the header, only the map with its space-time cube: no other text (map labels and
-  the required, compact map attribution aside) and no link back to the 1f517 projects index.
-- **World map** (`static/assets/map.js`) showing all **approved** worldlines. It **automatically
-  centres on the places where worldlines exist**, zooming out as they spread; with none it shows
-  Europe and the Atlantic.
-  - **The cube:** the map is the cube's floor, a square around all places with a 25% margin
-    (at least 2.5 km). Time runs upward as altitude, from the earliest birth (bottom) to today
-    (top), and the cube is as tall as it is wide. **The cube's edges are not drawn**: only the
-    moving plane shows its extent.
-  - **Lines:** each worldline follows the Path rules below (no footprint on the ground map). The
-    future is faint and the past solid, and a marker shows where the person is at the
-    sweeping "now".
+- Apart from the header, only the map, the year and the **"Keep the map still"** toggle: no other
+  text (the compact attribution aside) and no link back to the 1f517 projects index.
+- **The map** (`static/assets/map.js`) shows all **approved** worldlines in space and time. It
+  **automatically centres on the places where worldlines exist**, zooming out as they spread;
+  with none it shows Europe and the Atlantic.
+  - **No ground map.** The only map is the **"now" plane**: the whole world drawn as see-through
+    country borders and coastlines (`--map-plane-border`, at **half the worldlines' opacity**), no
+    labels and no fill. The past is visible below it and the future above it.
+  - **Time** runs upward as altitude, from the earliest birth to today. The full span is as tall
+    as the area the view fits is wide (a square around all places with a 25% margin, at least
+    2.5 km). This invisible box is only used to frame the view; nothing draws it.
+  - **The plane moves by default:** the camera stays put and the plane rises through the lines,
+    from the earliest birth to today. **"Keep the map still"** (a toggle bottom left, remembered
+    per browser in `localStorage`) holds the plane at mid-height and slides the worldlines down
+    through it instead. Switching eases over a quarter of a second.
+  - **Lines:** each worldline follows the Path rules below. The past is solid (slightly
+    subdued, alpha 190) and the future faint (alpha 70).
+  - **The present glows** where each line meets the plane, as a **hotspot**: the line within
+    1 year either side of the present is drawn brighter and wider with a soft glow, and a marker
+    sits on the plane with a slowly breathing halo. In dark mode the hotspot is lighter than the
+    line and the halo is a soft disc; on the light page it is deeper and the halo is a ring.
   - **Colours:** a line's colour (`--line-1` … `--line-6`) follows its place among approved
     worldlines, oldest first (the API's `index`), so it stays the same on the line's own page and
     when others are added.
-  - **Clicking a line** (its past or future stretch, marker or halo, within 8 px) opens that
-    worldline's own page. The pointer turns into a hand over a line.
-  - **The "now" plane is transparent except for country borders and coastlines,** drawn as
-    light lines (`--map-plane-border`) at **half the worldlines' opacity**, at the plane's height,
-    so each border on the plane sits right above the same border on the ground. A worldline's
-    marker on the plane shows where that person was at that moment.
-    - The geometry comes from the base map's loaded tiles (`querySourceFeatures`): `boundary`
-      (country level, not maritime) and the outlines of `water` polygons of class `ocean`.
-    - Each piece is clipped to its own tile (MapLibre's internal `_z/_x/_y` on query results)
-      and to the floor square. This removes overlaps between tiles and the straight lines where
-      tiles cut the ocean apart. It's reloaded as tiles arrive.
-    - The draw order is: past lines, the plane's lines and outline, then the future lines and
-      markers.
-    - A rendered map image on the plane was tried first: thin lines on a transparent texture
-      came out dark grey, from alpha filtering, so real lines replaced it.
-  - **Year label:** the year the plane represents (from the earliest birth up to this year)
-    rides along at the plane's south-west corner.
-  - **Animation:** like the placeholder, the "now" plane sweeps from bottom to top
-    every 14 s and the view rotates slowly. Rotation pauses for 8 s after the visitor drags,
-    zooms or uses the keyboard. With `prefers-reduced-motion` there's no rotation and the plane
-    stays at today.
-  - **Camera:** pitched 55°. The zoom is the largest at which the cube's 8 corners, projected
+  - **Clicking a line** (its past or future stretch, hotspot, marker or halo, within 8 px) opens
+    that worldline's own page. The pointer turns into a hand over a line.
+  - **Year label:** the year of the present, large, top left of the map.
+  - **Animation:** the plane sweeps from the earliest birth to today in 14 s, holds at today for
+    3 s (every line has sunk in and only the hotspots show where everyone lives now), then fades
+    out and back in at the start. The view rotates slowly; rotation pauses for 8 s after the
+    visitor drags, zooms or uses the keyboard. With `prefers-reduced-motion` there's no rotation
+    or breathing and the present stays at today.
+  - **Camera:** pitched 55°. The zoom is the largest at which the box's 8 corners, projected
     with deck.gl's viewport maths, fit the screen at every bearing; the camera is then lifted so
-    the cube's middle (not its floor) is centred. Perspective makes a tall cube's top loom, so a
-    formula from the floor size alone doesn't work.
-  - **World-sized cubes:** MapLibre normally won't zoom out past one world height (worse when
+    the box's middle is centred. Perspective makes a tall box's top loom, so a formula from the
+    floor size alone doesn't work.
+  - **World-sized views:** MapLibre normally won't zoom out past one world height (worse when
     pitched), so `map.js` overrides that limit with `transformConstrain` (zoom −2 to 22) and draws
     a single world copy. Altitudes are scaled by `cos(latitude)` per point, because deck.gl's
-    metres grow by 1/cos(latitude) in Mercator, and an unscaled cube spanning 60°S–70°N leans
-    into a tower.
-- **Map stack**, decided with the owner:
-  - [MapLibre GL JS](https://maplibre.org/) 5 (open source) with OpenStreetMap-based vector tiles
-    from [OpenFreeMap](https://openfreemap.org/) (free, no key; attribution required and shown).
-    Self-hosted Protomaps is the fallback.
-  - [deck.gl](https://deck.gl/) 9 (`MapboxOverlay`) draws the cube and the worldlines in 3D.
-  - Plain OSM raster tiles (`tile.openstreetmap.org`) are ruled out: they can't be restyled and
-    their usage policy is restrictive.
-- **The map style is ours and customisable:** `mapStyle()` in `map.js` builds it from the
-  `--map-*` colour tokens in `style.css` (land, water, green, road, border, label, building),
-  with light and dark sets. Worldline colours are `--line-1` … `--line-6`, and the cube and plane
-  the plane's outline uses `--plane`. To restyle, change the tokens; to show more or less map detail,
-  edit the layer list in `mapStyle()`.
+    metres grow by 1/cos(latitude) in Mercator; unscaled, the plane would bend.
+  - **The world on the plane** is `static/assets/world.json`, built by `scripts/build-world.py`
+    from [Natural Earth](https://www.naturalearthdata.com/) 1:50m (public domain) via
+    `world-atlas` 2.0.2's `countries-50m.json`: an edge shared by two countries is a border, an
+    edge of one country a coastline. Natural Earth's artificial edges (along and across the
+    antimeridian, and near the poles) are dropped. It's about 1.2 MB (430 KB compressed).
+    - It's loaded once. Each point's z is `cos(latitude)`, and the plane layer's `modelMatrix`
+      scales z to the plane's height, so its 100,000 points aren't rebuilt every frame.
+    - Zoomed in to a city, there may be no border or coastline in view, so the plane is empty
+      there.
+  - **History:** the plane used to carry borders and coastlines taken from the base map's loaded
+    tiles, over an OpenFreeMap ground map. Tiles only cover the ground view, and the owner chose
+    to drop the ground map (2026-12-01), so the whole world now comes from Natural Earth.
+- **Map stack:**
+  - [MapLibre GL JS](https://maplibre.org/) 5 only hosts the camera and interaction; its style is
+    empty apart from the page background (`--bg`). No tiles are loaded.
+  - [deck.gl](https://deck.gl/) 9 (`MapboxOverlay`) draws the plane, the worldlines and the
+    hotspots in 3D.
+- **Styling:** colours come from tokens in `style.css` with light and dark sets: worldlines
+  `--line-1` … `--line-6`, the plane `--map-plane-border`, the background `--bg`.
 
 ### A worldline's own page (`/line/<id>`)
 
-- The same map, cube and animation as the front page (`line.html` loads `map.js`, which reads the
-  ID from the path), showing **only that worldline**. Other lines are hidden.
-- **Zoomed to that line:** the cube's floor fits just its places (with the usual 25% margin and
-  2.5 km minimum), and time runs from its birth to today. A life in one city gets a street-level
-  map.
+- The same plane, animation and toggle as the front page (`line.html` loads `map.js`, which reads
+  the ID from the path), showing **only that worldline**. Other lines are hidden.
+- **Zoomed to that line:** the view fits just its places (with the usual 25% margin and
+  2.5 km minimum), and time runs from its birth to today.
 - The header has the title and an **"All worldlines"** button back to the front page.
 - Lines can't be clicked here.
 - A worldline that isn't approved (rejected, deleted or a wrong ID) shows the empty default map
@@ -193,9 +195,8 @@ and the map must use it too.
   img-src 'self' data:; connect-src 'self'`. No CDNs, inline scripts or inline styles.
   - Libraries are vendored in `static/assets/vendor/`, which lists versions and checksums.
   - Photon is proxied through the server, so browsers only talk to 1f517.com.
-  - **The one exception is the map tiles:** the front page and MapLibre's worker script
-    (`MAP_CSP` in `server.py`) may also connect to `https://tiles.openfreemap.org`. A worker is
-    governed by its own script's CSP, so the worker file needs `MAP_CSP` as well.
+  - The map pages and MapLibre's worker script get `MAP_CSP` (`server.py`), which adds
+    `worker-src 'self'`. A worker is governed by its own script's CSP.
   - MapLibre's CSP build is used, so there are no `blob:` workers.
 - **Prefix-agnostic:** Caddy strips `/worldlines`, so the app runs at `/`. All links, fetches
   and redirects are **relative** (`add/`, `../api/`). Only the admin cookie path uses
@@ -262,7 +263,8 @@ derived on the client.
 - `static/index.html`, `line.html` (a worldline's own page), `add.html`, `admin.html`,
   `admin-login.html`: the pages.
 - `static/assets/`:
-  - `map.js`: map, cube and animation for the front page and a worldline's own page
+  - `map.js`: the plane, worldlines and animation for the front page and a worldline's own page
+  - `world.json`: the plane's borders and coastlines (built by `scripts/build-world.py`)
   - `cube.js`: `WorldlineCube(canvas, lines)`, the canvas cube used for the add-page preview
   - `worldline.js`: path rules
   - `add.js`, `admin.js`, `admin-login.js`, `style.css`
@@ -270,7 +272,8 @@ derived on the client.
 - `tests/test_app.py`: API, validation, moderation and CSP tests.
 - `tests/test_browser.py`: Playwright tests (software WebGL) for the path rules and the full
   flow: add, admin listing, the map picking up the worldline, clicking it to open its own page,
-  editing and deleting. Tiles are blocked, so it runs offline.
+  editing and deleting, and the "Keep the map still" toggle. It runs offline.
+- `scripts/build-world.py`: rebuilds `static/assets/world.json` from `countries-50m.json`.
 - `deploy/`: systemd unit, deploy script, admin-password script, pinned `requirements.txt`.
 
 ## Development

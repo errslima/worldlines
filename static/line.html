@@ -19,7 +19,9 @@
   </header>
   <main class="stage">
     <div id="map" role="region"
-      aria-label="World map with a slowly rotating space-time cube showing one person's worldline: it rises through time from where they were born, stays vertical while they live in one place and moves across the map when they move. A translucent plane sweeps upward marking the present moment."></div>
+      aria-label="One person's worldline in space and time, slowly rotating: it rises through time from where they were born, stays vertical while they live in one place and moves sideways when they move. A see-through plane showing the world's borders and coastlines rises through it, marking the present moment, and the line glows where it meets the plane."></div>
+    <p class="year" id="year" aria-hidden="true"></p>
+    <button type="button" class="toggle" id="still" aria-pressed="false">Keep the map still</button>
     <p class="notice" id="missing" role="status" hidden>This worldline is not on the map.</p>
   </main>
   <script src="../assets/vendor/maplibre-gl-csp.js"></script>

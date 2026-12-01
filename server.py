@@ -26,9 +26,9 @@ SECURITY_HEADERS = {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
 }
-# The front-page map also fetches vector tiles and fonts from OpenFreeMap; MapLibre's worker is ours.
+# The map pages run MapLibre's worker (ours, from assets/vendor). Everything they load is same-origin.
 MAP_CSP = ("default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-           "connect-src 'self' https://tiles.openfreemap.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+           "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def random_code(length):
@@ -111,7 +111,7 @@ def create_app(db_path=None, places=None):
     claim_failures_total = Limit(300, 3600)
 
     async def security_headers(request, response):
-        # A worker is governed by the CSP of its own script, and MapLibre's worker fetches the tiles.
+        # A worker is governed by the CSP of its own script.
         if request.path == '/assets/vendor/maplibre-gl-csp-worker.js':
             response.headers['Content-Security-Policy'] = MAP_CSP
         for name, value in SECURITY_HEADERS.items():

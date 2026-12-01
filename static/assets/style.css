@@ -20,14 +20,7 @@
   --line-4: #8e5bc8;
   --line-5: #c8a12a;
   --line-6: #c84b7a;
-  /* Front-page map (static/assets/map.js builds its MapLibre style from these). */
-  --map-land: #f1efe9;
-  --map-water: #cddfec;
-  --map-green: #dde6d2;
-  --map-road: #ffffff;
-  --map-border: #b9b3a8;
-  --map-label: #6b6b70;
-  --map-building: #e4e0d6;
+  /* The plane's borders and coastlines (static/assets/map.js). */
   --map-plane-border: #8fc1e6;
 }
 @media (prefers-color-scheme: dark) {
@@ -51,13 +44,6 @@
     --line-4: #b48ae8;
     --line-5: #e2c25a;
     --line-6: #ec7aa5;
-    --map-land: #161a22;
-    --map-water: #0b1119;
-    --map-green: #18211c;
-    --map-road: #272c37;
-    --map-border: #3d4350;
-    --map-label: #8c8c95;
-    --map-building: #1f232d;
     --map-plane-border: #c3dcf2;
   }
 }
@@ -109,7 +95,20 @@ code, .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   display: block; cursor: grab; touch-action: none; outline: none;
 }
 .stage canvas:active, .preview-stage canvas:active { cursor: grabbing; }
-#map { position: absolute; inset: 0; background: var(--map-land); }
+#map { position: absolute; inset: 0; background: var(--bg); }
+.year {
+  position: absolute; z-index: 1; top: .75rem; left: clamp(1rem, 4vw, 2.5rem); margin: 0; pointer-events: none;
+  font-size: clamp(1.4rem, 4vw, 2rem); font-weight: 650; letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+}
+.toggle {
+  position: absolute; z-index: 1; bottom: 1rem; left: clamp(1rem, 4vw, 2.5rem);
+  padding: .4rem .9rem; border: 1px solid var(--line-strong); border-radius: 999px; cursor: pointer;
+  background: color-mix(in srgb, var(--bg) 90%, transparent); color: var(--muted);
+  font: inherit; font-weight: 600; font-size: .85rem;
+}
+.toggle:hover { color: var(--ink); }
+.toggle[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .notice {
   position: absolute; z-index: 1; top: 1rem; left: 50%; transform: translateX(-50%); margin: 0;
   max-width: calc(100% - 2rem); padding: .5rem 1rem; border-radius: 999px; font-weight: 600;
