@@ -109,6 +109,8 @@ code, .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .toggle:hover { color: var(--ink); }
 .toggle[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+/* On phones the attribution spans the bottom, so the toggle sits above it. */
+@media (max-width: 34rem) { .toggle { bottom: 2.75rem; } }
 .notice {
   position: absolute; z-index: 1; top: 1rem; left: 50%; transform: translateX(-50%); margin: 0;
   max-width: calc(100% - 2rem); padding: .5rem 1rem; border-radius: 999px; font-weight: 600;
