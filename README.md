@@ -55,18 +55,22 @@ when something changes.
     vertical at the destination. Past stretches below the plane are drawn softly (~50% dimmer) and
     dimmed further by the map so visual focus stays on the present and the future stretches clipped
     above the plane.
-  - **Solid lines:** worldlines are shaded as lit tubes and the birth nodes and present markers as
-    lit beads, with the light from the upper left of the screen (the `SolidShading` deck.gl
-    extension in `map.js`, which shades in the fragment shader and leaves picking alone).
+  - **Solid lines:** worldlines are shaded as lit tubes and the birth nodes as lit beads, with the
+    light from the upper left of the screen (the `SolidShading` deck.gl extension in `map.js`,
+    which shades in the fragment shader and leaves picking alone). Worldlines are thin: about
+    0.6 px at the fitted zoom.
   - **Real-world scale:** all line widths and marker, bead and bloom sizes are in km, so they grow
     when zooming in and shrink when zooming out, like ink on a map. They are set so the fitted view
     looks as designed, with pixel floors and ceilings so nothing vanishes or swamps the screen.
     The map's lines lie flat on the plane; worldlines face the camera.
-  - **The present glows** where each line meets the plane: each line brightens and turns opaque
-    along a smooth Gaussian in time around the plane (reaching about 4% of the timeline either
-    way), so it fades evenly into the past and the future. A soft radial bloom (`IconLayer`)
-    breathes gently around the crossing, with a lit bead at the present. (A bright wake behind the
-    crossing and a pulsing ripple ring were dropped on 2026-12-01.)
+  - **The present glows** where each line meets the plane: along a smooth Gaussian in time around
+    the plane (reaching about 4% of the timeline either way), each line and its birth bead are
+    full colour and opaque at the present (lifted towards white in dark mode) and turn darker and
+    more transparent towards the past and the future, so the present stands out. The marker is a
+    glowing point (a core fading into the line's colour, near-white in dark mode, with a soft
+    edge) inside a soft radial bloom (`IconLayer`) that breathes gently. There is no disc or ring
+    on the plane. (A bright wake behind the crossing, a pulsing ripple ring and a shaded ball
+    marker were dropped on 2026-12-01.)
   - **Hovering and clicking a line:** on the front page, hovering a line (within 8 px) highlights
     it, gently dims other lines, pauses auto-rotation and turns the pointer into a hand. Clicking
     its past or future stretch or its marker (pointer down and up within 5 px and 500 ms, picked

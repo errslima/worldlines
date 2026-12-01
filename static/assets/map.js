@@ -84,22 +84,25 @@
   })();
   const GLOW_MAPPING = { glow: { x: 0, y: 0, width: 64, height: 64, mask: true } };
 
-  // Solid shading: paths become lit tubes and circles lit beads, with the light from the upper left
-  // of the screen. A path's across-width coordinate (geometry.uv.x, -1 to 1) is the side of a
-  // cylinder, turned to face the light with its screen-space derivatives; a circle's unit disc is a
-  // sphere. Paths also brighten and firm up with a Gaussian in altitude around the "now" plane, so
-  // each line glows where it crosses the present and fades evenly into the past and the future.
+  // Solid shading by shape: paths become lit tubes (0), circles lit beads (1) or glowing points (2).
+  // Tubes and beads are lit from the upper left of the screen. A path's across-width coordinate
+  // (geometry.uv.x, -1 to 1) is the side of a cylinder, turned to face the light with its
+  // screen-space derivatives; a circle's unit disc is a sphere. A glowing point has a core lifted
+  // towards white by `lift`, fading into its colour, and a soft edge. With `glow`, tubes and beads follow a Gaussian in
+  // altitude around the "now" plane: opaque (and lifted towards white by `lift`) at the present,
+  // darker and more transparent towards the past and the future.
   const solidModule = {
     name: 'solid',
     fs: `
 layout(std140) uniform solidUniforms {
-  float sphere;
+  float shape;
   float presentZ;
   float reach;
   float glow;
+  float lift;
 } solid;
 `,
-    uniformTypes: { sphere: 'f32', presentZ: 'f32', reach: 'f32', glow: 'f32' },
+    uniformTypes: { shape: 'f32', presentZ: 'f32', reach: 'f32', glow: 'f32', lift: 'f32' },
   };
   const SOLID_INJECT = {
     'vs:#decl': 'out float solid_z;',
@@ -107,41 +110,49 @@ layout(std140) uniform solidUniforms {
     'fs:#decl': 'in float solid_z;',
     'fs:DECKGL_FILTER_COLOR': `
   if (picking.isActive < 0.5) {
-    vec3 normal;
-    if (solid.sphere > 0.5) {
-      vec2 p = geometry.uv;
-      normal = vec3(p, sqrt(max(0.0, 1.0 - dot(p, p))));
+    if (solid.shape > 1.5) {
+      float r = length(geometry.uv);
+      color.rgb = mix(mix(color.rgb, vec3(1.0), solid.lift), color.rgb, smoothstep(0.08, 0.5, r));
+      color.a *= 1.0 - smoothstep(0.72, 1.0, r);
     } else {
-      float u = clamp(geometry.uv.x, -1.0, 1.0);
-      vec2 across = vec2(dFdx(geometry.uv.x), dFdy(geometry.uv.x));
-      across = dot(across, across) > 0.0 ? normalize(across) : vec2(1.0, 0.0);
-      normal = vec3(across * u, sqrt(1.0 - u * u));
+      vec3 normal;
+      if (solid.shape > 0.5) {
+        vec2 p = geometry.uv;
+        normal = vec3(p, sqrt(max(0.0, 1.0 - dot(p, p))));
+      } else {
+        float u = clamp(geometry.uv.x, -1.0, 1.0);
+        vec2 across = vec2(dFdx(geometry.uv.x), dFdy(geometry.uv.x));
+        across = dot(across, across) > 0.0 ? normalize(across) : vec2(1.0, 0.0);
+        normal = vec3(across * u, sqrt(1.0 - u * u));
+      }
+      vec3 light = normalize(vec3(-0.5, 0.6, 0.75));
+      float diffuse = max(dot(normal, light), 0.0);
+      float specular = pow(max(dot(normal, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0), 24.0);
+      color.rgb = color.rgb * (0.5 + 0.62 * diffuse) + 0.22 * specular;
+      float d = (solid_z - solid.presentZ) / solid.reach;
+      float near = exp(-2.3 * d * d);
+      vec3 graded = mix(color.rgb * 0.5, mix(color.rgb, vec3(1.0), solid.lift), near);
+      color.rgb = mix(color.rgb, graded, solid.glow);
+      color.a = min(1.0, color.a * mix(1.0, mix(0.55, 2.6, near), solid.glow));
     }
-    vec3 light = normalize(vec3(-0.5, 0.6, 0.75));
-    float diffuse = max(dot(normal, light), 0.0);
-    float specular = pow(max(dot(normal, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0), 24.0);
-    color.rgb = color.rgb * (0.5 + 0.62 * diffuse) + 0.22 * specular;
-    float d = (solid_z - solid.presentZ) / solid.reach;
-    float near = solid.glow * exp(-2.3 * d * d);
-    color.rgb = mix(color.rgb, mix(color.rgb, vec3(1.0), 0.3), near);
-    color.a = mix(color.a, min(1.0, color.a * 2.2), near);
   }
 `,
   };
+  const SHAPES = { tube: 0, bead: 1, point: 2 };
   class SolidShading extends deck.LayerExtension {
     getShaders() {
       return { modules: [solidModule], inject: SOLID_INJECT };
     }
 
     draw() {
-      const { solidSphere, solidPresentZ, solidReach, solidGlow } = this.props;
+      const { solidShape, solidPresentZ, solidReach, solidGlow, solidLift } = this.props;
       this.setShaderModuleProps({
-        solid: { sphere: solidSphere ? 1 : 0, presentZ: solidPresentZ, reach: solidReach, glow: solidGlow },
+        solid: { shape: SHAPES[solidShape], presentZ: solidPresentZ, reach: solidReach, glow: solidGlow, lift: solidLift },
       });
     }
   }
   SolidShading.extensionName = 'SolidShading';
-  SolidShading.defaultProps = { solidSphere: false, solidPresentZ: 0, solidReach: 1, solidGlow: 0 };
+  SolidShading.defaultProps = { solidShape: 'tube', solidPresentZ: 0, solidReach: 1, solidGlow: 0, solidLift: 0 };
   const solid = new SolidShading();
 
   // Equal Earth (Šavrič, Patterson and Jenny, 2018), in km on a sphere of the Earth's mean radius.
@@ -384,12 +395,14 @@ layout(std140) uniform solidUniforms {
       return f > 0 ? focused : f < 0 ? dimmed : normal;
     };
     // Worldlines are shaded tubes facing the camera; the map's lines lie flat on the plane like ink.
+    const gradient = {
+      extensions: [solid], solidPresentZ: planeZ, solidReach: GRADIENT_REACH * heightKm, solidGlow: 1, solidLift: dark ? .35 : .06,
+    };
     const tubes = {
       widthUnits: 'common', widthMinPixels: .3, widthMaxPixels: 10, capRounded: true, jointRounded: true, billboard: true,
-      extensions: [solid], solidPresentZ: planeZ, solidReach: GRADIENT_REACH * heightKm, solidGlow: 1,
+      ...gradient,
     };
     const ink = { widthUnits: 'common', widthMinPixels: .3, widthMaxPixels: 24, capRounded: true, jointRounded: true, billboard: false };
-    const beads = { radiusUnits: 'common', billboard: true, extensions: [solid], solidSphere: true };
     const triggers = {
       getColor: `${theme}:${hoveredIndex}`,
       getFillColor: `${theme}:${hoveredIndex}`,
@@ -425,12 +438,13 @@ layout(std140) uniform solidUniforms {
 
     return [
       // Past worldlines and birth beads sit softly beneath the plane (~50% quieter so visual focus
-      // stays on the present and future), brightening towards the plane.
+      // stays on the present and future), darkening away from it.
       new deck.ScatterplotLayer({
         id: 'birth-dots', data: present, getPosition: (d) => d.birth,
+        radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'bead',
         getRadius: (d) => km(focus(d.index) > 0 ? 3.4 : 2.6), radiusMinPixels: 1.2, radiusMaxPixels: 18,
         getFillColor: (d) => [...base(d.index), alphaScale(d.index, 105, 165, 36)],
-        ...beads, ...common,
+        ...common,
       }),
       new deck.PathLayer({
         id: 'past', data: present, getPath: (d) => d.past,
@@ -496,21 +510,22 @@ layout(std140) uniform solidUniforms {
         ...tubes, ...common,
       }),
 
-      // Soft Gaussian bloom and a lit bead where each line meets the plane.
+      // A glowing point in a soft Gaussian bloom where each line meets the plane.
       new deck.IconLayer({
         id: 'glow', data: present,
         iconAtlas: glowAtlas, iconMapping: GLOW_MAPPING, getIcon: () => 'glow',
         getPosition: (d) => d.marker, sizeUnits: 'common', billboard: true, alphaCutoff: .001,
-        getSize: (d) => km((focus(d.index) > 0 ? 40 : 30) + 4 * d.pulse), sizeMinPixels: 12, sizeMaxPixels: 220,
-        getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 165 : 105, dark ? 215 : 150, 40)],
+        getSize: (d) => km((focus(d.index) > 0 ? 34 : 26) + 4 * d.pulse), sizeMinPixels: 12, sizeMaxPixels: 200,
+        getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 190 : 135, dark ? 230 : 175, 40)],
         opacity, pickable: false, parameters: NO_DEPTH,
         updateTriggers: { getColor: `${theme}:${hoveredIndex}`, getSize: `${hoveredIndex}:${time}:${kmPerPx}` },
       }),
       new deck.ScatterplotLayer({
         id: 'markers', data: present, getPosition: (d) => d.marker,
-        getRadius: (d) => km(focus(d.index) > 0 ? 6.8 : 5.6), radiusMinPixels: 2.5, radiusMaxPixels: 36,
+        radiusUnits: 'common', billboard: true, extensions: [solid], solidShape: 'point', solidLift: dark ? .9 : .15,
+        getRadius: (d) => km(focus(d.index) > 0 ? 4.4 : 3.6), radiusMinPixels: 2, radiusMaxPixels: 20,
         getFillColor: (d) => [...base(d.index), alphaScale(d.index, 255, 255, 130)],
-        ...beads, ...common,
+        ...common,
       }),
     ];
   }
