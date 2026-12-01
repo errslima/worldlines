@@ -171,9 +171,8 @@ and the map must use it too.
   are public (`GET /api/worldlines`). `reviewed_at` stays empty until the owner changes a status.
 - `pending` remains for worldlines submitted before auto-approval (2026-12-01) and for "Back to
   pending" in the admin page.
-- `/admin/` is a password-only login for the owner, who sets the password themselves:
-  `./deploy/set-admin-password.sh` prompts on the VPS and stores a scrypt hash in
-  `/etc/worldlines/worldlines.env`. No password or hash is in the repo.
+- `/admin/` is a password-only login for the owner, who sets the password themselves. Only a
+  scrypt hash is stored, outside the repo. No password or hash is in the repo.
 - The admin page has Pending, Approved and Rejected tabs. Each card shows the birth date and
   every stay with dates and an OpenStreetMap link. Edited worldlines show "Edited <time>".
   Actions: Approve, Reject, Back to pending.
@@ -284,22 +283,3 @@ derived on the client.
 Place search calls the real Photon when you run locally. Tests use a fake. To try the admin
 page locally, set `WORLDLINES_ADMIN_PASSWORD_HASH` to the output of
 `uv run python -c 'from admin import password_hash; print(password_hash("…"))'`.
-
-## Deployment
-
-    ./deploy/deploy.sh                 # rsync to the VPS, install, restart, health check
-    ./deploy/set-admin-password.sh     # set or change the admin password (interactive)
-
-- **VPS:** `ubuntu@54.37.204.161`, SSH key `~/.ssh/qoc_vps_ed25519`. Code in `/srv/worldlines`,
-  venv in `/srv/worldlines/.venv`.
-- **Service:** systemd `worldlines` on `127.0.0.1:8777`, running as a dynamic user. Database at
-  `/var/lib/worldlines/worldlines.sqlite3`, secrets in `/etc/worldlines/worldlines.env`.
-- **Dependencies:** after changing them, regenerate the requirements with
-  `uv export --no-dev --no-hashes --no-emit-project --format requirements-txt -o deploy/requirements.txt`.
-- **Caddy:** the route lives in the **1f517 repo's** `deploy/Caddyfile` (`handle_path /worldlines/*`
-  → `reverse_proxy 127.0.0.1:8777` with `header_up X-Worldlines-Client-IP {remote_host}`, plus a
-  `/worldlines` → `/worldlines/` redirect).
-- **Shared Caddyfile:** the VPS hosts other 1f517 projects behind the same Caddyfile, and the
-  Quorum deploy (`deploy.sh prod` in the 1f517 repo) copies that repo's Caddyfile over
-  `/etc/caddy/Caddyfile`. So routing changes must be committed **and pushed** there, or they
-  will be lost. Back up `/etc/caddy/Caddyfile` and run `caddy validate` before reloading.

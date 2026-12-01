@@ -1,6 +1,6 @@
 # Notes for agents
 
-- `README.md` is the source of truth for requirements, decisions, constraints and deployment.
+- `README.md` is the source of truth for requirements, decisions and constraints.
   Read it first and update it when a requirement or decision changes.
 - Run `uv run pytest` (including the Playwright tests in `tests/test_browser.py`) before
   deploying with `./deploy/deploy.sh`.
