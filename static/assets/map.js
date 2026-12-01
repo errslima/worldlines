@@ -1,49 +1,148 @@
 // Front page: approved worldlines rising through time, cut by a moving "now" plane that carries
-// the world. deck.gl draws everything in its own 3D orbit view: x and y are the Equal Earth
+// the world. deck.gl draws everything in a low-FOV 3D orbit view: x and y are the Equal Earth
 // projection (in km), and time runs upward. The plane is the whole world (Natural Earth,
-// assets/world.json): ocean and land fills with muted borders, slightly see-through so the past
-// shows faintly below it. By default the camera stays put and the plane rises from the earliest
-// birth to today; "Keep the map still" holds the plane at mid-height and slides the worldlines
-// down through it instead. The past is solid, the future faint, and where each line meets the
-// plane (the present) glows as a hotspot.
+// assets/world.json): non-overlapping land and ocean fills with a subtle graticule, borders,
+// coastlines and outer rim, partly see-through so the past shows softly below it. By default the
+// camera stays put and the plane sweeps from the earliest birth to today; "Keep the map still"
+// holds the plane at mid-height and slides the worldlines down through it instead.
 // Clicking a line opens its own page (line/<id>), where this same script shows that line alone.
 (() => {
-  // The site root, from this script's own URL (assets/map.js), so it works from any page depth.
   const ROOT = new URL('../', document.currentScript.src);
   const single = location.pathname.match(/\/line\/([0-9a-z]{10})$/)?.[1];
-  // The camera looks down 35° from the horizon (55° from straight down).
-  const TILT = 35;
-  // One cycle: the plane sweeps up to today, holds there, then fades out and back in at the start.
-  const SWEEP_MS = 14000;
-  const HOLD_MS = 3000;
-  const FADE_MS = 600;
-  const IDLE_MS = 8000;
-  const PULSE_MS = 2400;
-  // The hotspot: how far either side of the present a line glows.
-  const HOTSPOT_YEARS = 1;
-  // With the map kept still, the plane sits halfway up the (invisible) box the view fits.
+  const TILT = 34;
+  const FOVY = 20;
+  // One cycle: eased sweep up to today, hold at today, then smooth glide back to the earliest birth.
+  const SWEEP_MS = 14500;
+  const HOLD_MS = 2800;
+  const RESET_MS = 1400;
+  const CYCLE_MS = SWEEP_MS + HOLD_MS + RESET_MS;
+  const INTRO_MS = 450;
+  const IDLE_MS = 6500;
+  const PULSE_MS = 2800;
+  // How far the glow around the present reaches along each line, as a share of the timeline.
+  const GRADIENT_REACH = .04;
+  // Keep enough surrounding region on screen to show nearby coastlines and borders even for one city.
+  const MIN_SPAN_KM = 420;
+  const HEIGHT_RATIO = .72;
   const STILL_HEIGHT = .5;
   const STILL_KEY = 'worldlines-map-still';
-  // Shown until worldlines load, or if there are none: Europe and the Atlantic.
   const DEFAULT_AREA = [[-30, 20], [40, 65]];
 
   const container = document.getElementById('map');
   const yearLabel = document.getElementById('year');
+  const timeline = document.getElementById('timeline');
+  const playButton = document.getElementById('play-pause');
+  const scrubInput = document.getElementById('scrub');
+  const yearStart = document.getElementById('year-start');
+  const yearEnd = document.getElementById('year-end');
   const stillToggle = document.getElementById('still');
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.trim().slice(i, i + 2), 16));
-  const mix = (color, other, k) => color.map((v, i) => Math.round(v + (other[i] - v) * k));
+  const smoothstep = (u) => u * u * (3 - 2 * u);
+  // Gentle acceleration and deceleration that never stalls completely at the ends.
+  const easeSweep = (u) => .32 * u + .68 * smoothstep(u);
+
+  function invertSweep(target) {
+    let low = 0, high = 1;
+    for (let i = 0; i < 20; i++) {
+      const mid = (low + high) / 2;
+      if (easeSweep(mid) < target) low = mid; else high = mid;
+    }
+    return (low + high) / 2;
+  }
 
   function readTokens() {
     const style = getComputedStyle(document.documentElement);
     const v = (name) => rgb(style.getPropertyValue(name));
     return {
-      ocean: v('--plane-ocean'), land: v('--plane-land'), border: v('--plane-border'), coast: v('--plane-coast'),
+      ocean: v('--plane-ocean'), land: v('--plane-land'), border: v('--plane-border'),
+      coast: v('--plane-coast'), graticule: v('--plane-graticule'),
       lines: [1, 2, 3, 4, 5, 6].map((n) => v(`--line-${n}`)),
     };
   }
+
+  // Detached radial Gaussian sprite for smooth optical bloom where each worldline meets the plane.
+  const glowAtlas = (() => {
+    const size = 64, half = size / 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const r = Math.hypot(x + .5 - half, y + .5 - half) / half;
+        const alpha = r >= 1 ? 0 : Math.exp(-5.2 * r * r) * (1 - r * r);
+        const i = (y * size + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+        img.data[i + 3] = Math.round(alpha * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas;
+  })();
+  const GLOW_MAPPING = { glow: { x: 0, y: 0, width: 64, height: 64, mask: true } };
+
+  // Solid shading: paths become lit tubes and circles lit beads, with the light from the upper left
+  // of the screen. A path's across-width coordinate (geometry.uv.x, -1 to 1) is the side of a
+  // cylinder, turned to face the light with its screen-space derivatives; a circle's unit disc is a
+  // sphere. Paths also brighten and firm up with a Gaussian in altitude around the "now" plane, so
+  // each line glows where it crosses the present and fades evenly into the past and the future.
+  const solidModule = {
+    name: 'solid',
+    fs: `
+layout(std140) uniform solidUniforms {
+  float sphere;
+  float presentZ;
+  float reach;
+  float glow;
+} solid;
+`,
+    uniformTypes: { sphere: 'f32', presentZ: 'f32', reach: 'f32', glow: 'f32' },
+  };
+  const SOLID_INJECT = {
+    'vs:#decl': 'out float solid_z;',
+    'vs:DECKGL_FILTER_GL_POSITION': 'solid_z = geometry.worldPosition.z;',
+    'fs:#decl': 'in float solid_z;',
+    'fs:DECKGL_FILTER_COLOR': `
+  if (picking.isActive < 0.5) {
+    vec3 normal;
+    if (solid.sphere > 0.5) {
+      vec2 p = geometry.uv;
+      normal = vec3(p, sqrt(max(0.0, 1.0 - dot(p, p))));
+    } else {
+      float u = clamp(geometry.uv.x, -1.0, 1.0);
+      vec2 across = vec2(dFdx(geometry.uv.x), dFdy(geometry.uv.x));
+      across = dot(across, across) > 0.0 ? normalize(across) : vec2(1.0, 0.0);
+      normal = vec3(across * u, sqrt(1.0 - u * u));
+    }
+    vec3 light = normalize(vec3(-0.5, 0.6, 0.75));
+    float diffuse = max(dot(normal, light), 0.0);
+    float specular = pow(max(dot(normal, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0), 24.0);
+    color.rgb = color.rgb * (0.5 + 0.62 * diffuse) + 0.22 * specular;
+    float d = (solid_z - solid.presentZ) / solid.reach;
+    float near = solid.glow * exp(-2.3 * d * d);
+    color.rgb = mix(color.rgb, mix(color.rgb, vec3(1.0), 0.3), near);
+    color.a = mix(color.a, min(1.0, color.a * 2.2), near);
+  }
+`,
+  };
+  class SolidShading extends deck.LayerExtension {
+    getShaders() {
+      return { modules: [solidModule], inject: SOLID_INJECT };
+    }
+
+    draw() {
+      const { solidSphere, solidPresentZ, solidReach, solidGlow } = this.props;
+      this.setShaderModuleProps({
+        solid: { sphere: solidSphere ? 1 : 0, presentZ: solidPresentZ, reach: solidReach, glow: solidGlow },
+      });
+    }
+  }
+  SolidShading.extensionName = 'SolidShading';
+  SolidShading.defaultProps = { solidSphere: false, solidPresentZ: 0, solidReach: 1, solidGlow: 0 };
+  const solid = new SolidShading();
 
   // Equal Earth (Šavrič, Patterson and Jenny, 2018), in km on a sphere of the Earth's mean radius.
   const RADIUS = 6371;
@@ -57,8 +156,71 @@
     ];
   }
 
-  // The view fits an invisible box: a square floor around all places, as tall as it is wide, with
-  // time from the earliest birth (bottom) to today (top). Positions are km from the floor's centre.
+  // Great-circle interpolation on the sphere; falls back to in-map interpolation across ±180°.
+  function slerpGeo(lon1, lat1, lon2, lat2, f) {
+    if (Math.abs(lon2 - lon1) > 180) return [lon1 + (lon2 - lon1) * f, lat1 + (lat2 - lat1) * f];
+    const rad = Math.PI / 180, deg = 180 / Math.PI;
+    const p1 = lat1 * rad, l1 = lon1 * rad, p2 = lat2 * rad, l2 = lon2 * rad;
+    const x1 = Math.cos(p1) * Math.cos(l1), y1 = Math.cos(p1) * Math.sin(l1), z1 = Math.sin(p1);
+    const x2 = Math.cos(p2) * Math.cos(l2), y2 = Math.cos(p2) * Math.sin(l2), z2 = Math.sin(p2);
+    const omega = Math.acos(Math.max(-1, Math.min(1, x1 * x2 + y1 * y2 + z1 * z2)));
+    if (omega < 1e-5) return [lon1 + (lon2 - lon1) * f, lat1 + (lat2 - lat1) * f];
+    const sinO = Math.sin(omega);
+    const a = Math.sin((1 - f) * omega) / sinO, b = Math.sin(f * omega) / sinO;
+    const x = a * x1 + b * x2, y = a * y1 + b * y2, z = a * z1 + b * z2;
+    return [Math.atan2(y, x) * deg, Math.atan2(z, Math.hypot(x, y)) * deg];
+  }
+
+  // Turn WorldlinePath stops into a smooth 3D curve: stays remain vertical, while moves ease out of
+  // vertical along a great-circle arc and ease back to vertical at the destination.
+  function displayCurve(rawStops, t0, now, centre) {
+    const span = now - t0;
+    const stops = rawStops.map(([t, place, key]) => [t, place, key ?? `${place.lat},${place.lon}`]);
+    const lastStop = stops[stops.length - 1];
+    if (lastStop[0] < now) stops.push([now, lastStop[1], lastStop[2]]);
+
+    const point = (t, lon, lat) => {
+      const [x, y] = project(lon, lat);
+      return { t: (t - t0) / span, x: x - centre[0], y: y - centre[1] };
+    };
+    if (stops.length === 1) return [point(stops[0][0], stops[0][1].lon, stops[0][1].lat)];
+
+    const maxHalf = Math.min(.22, span * .013);
+    const bevels = stops.slice(0, -1).map((a, i) => {
+      const b = stops[i + 1];
+      if (a[2] === b[2] || b[0] > a[0]) return 0;
+      const before = i > 0 && stops[i - 1][2] === a[2] ? (a[0] - stops[i - 1][0]) * .38 : 0;
+      const after = i + 2 < stops.length && stops[i + 2][2] === b[2] ? (stops[i + 2][0] - b[0]) * .38 : 0;
+      return Math.min(maxHalf, before, after);
+    });
+
+    const out = [];
+    const push = (p) => {
+      const prev = out[out.length - 1];
+      if (!prev || prev.t < p.t || Math.hypot(prev.x - p.x, prev.y - p.y) > 1e-4) out.push(p);
+    };
+
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stops[i], b = stops[i + 1];
+      if (a[2] === b[2]) {
+        const ta = a[0] + (i > 0 ? bevels[i - 1] : 0);
+        const tb = b[0] - (i + 1 < bevels.length ? bevels[i + 1] : 0);
+        push(point(ta, a[1].lon, a[1].lat));
+        if (tb > ta) push(point(tb, a[1].lon, a[1].lat));
+      } else {
+        const ta = a[0] - bevels[i], tb = b[0] + bevels[i];
+        const [ax, ay] = project(a[1].lon, a[1].lat), [bx, by] = project(b[1].lon, b[1].lat);
+        const steps = Math.max(10, Math.min(28, Math.ceil(Math.hypot(bx - ax, by - ay) / 240) + 8));
+        for (let k = 0; k <= steps; k++) {
+          const u = k / steps;
+          const [lon, lat] = slerpGeo(a[1].lon, a[1].lat, b[1].lon, b[1].lat, smoothstep(u));
+          push(point(ta + (tb - ta) * u, lon, lat));
+        }
+      }
+    }
+    return out;
+  }
+
   function buildScene(worldlines) {
     const shown = worldlines.map((worldline) => ({ ...worldline, path: WorldlinePath.path(worldline) })).filter((w) => w.path.length);
     const paths = shown.map((w) => w.path);
@@ -66,49 +228,57 @@
     const points = places.length ? places : DEFAULT_AREA.map(([lon, lat]) => project(lon, lat));
     const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
     const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
-    const side = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 2) * 1.25;
+    const side = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), MIN_SPAN_KM) * 1.28;
+    const heightKm = side * HEIGHT_RATIO;
     const now = WorldlinePath.now();
     const t0 = Math.min(now - 1, ...paths.map((path) => path[0][0]));
-    const lines = paths.map((path) => path.map(([t, place]) => {
-      const [x, y] = project(place.lon, place.lat);
-      return { t: (t - t0) / (now - t0), x: x - centre[0], y: y - centre[1] };
-    }));
-    // A line's colour follows its place among all worldlines (index, oldest first), so it keeps it
-    // on its own page and as others are added.
-    return { centre, side, lines, ids: shown.map((w) => w.id), colors: shown.map((w) => w.index), t0, now };
+    const lines = paths.map((path) => displayCurve(path, t0, now, centre));
+    return { centre, side, heightKm, lines, ids: shown.map((w) => w.id), colors: shown.map((w) => w.index), t0, now };
   }
 
   let tokens = readTokens();
   let scene = buildScene([]);
   let theme = 0;
+  // Widths and sizes are in km, so they grow and shrink with the zoom like ink on a real map. They
+  // are given in pixels at the fitted zoom (an OrbitView draws 2^zoom pixels per km at its target).
+  let kmPerPx = 1;
+  const km = (px) => px * kmPerPx;
 
-  // The world, projected once (absolute km). The plane layers move it into place with a
-  // modelMatrix, so its points aren't rebuilt every frame.
-  const world = { ocean: [], land: [], coasts: [], borders: [] };
+  // Projected world geometry (absolute km), moved under the view's centre with a modelMatrix.
+  const world = { ocean: [], rim: [], graticule: [], land: [], lakes: [], coasts: [], borders: [] };
   const pairs = (flat) => {
     const points = [];
     for (let i = 0; i < flat.length; i += 2) points.push(project(flat[i], flat[i + 1]));
     return points;
   };
-  // The ocean is the projection's outline: the antimeridian on both sides, poles flattened to lines.
-  const meridian = (lon) => Array.from({ length: 181 }, (_, i) => project(lon, i - 90));
-  world.ocean = [[...meridian(-180), ...meridian(180).reverse()]];
-  fetch(new URL('assets/world.json', ROOT))
-    .then((response) => (response.ok ? response.json() : null))
-    .catch(() => null)
-    .then((data) => {
-      if (!data) return;
-      world.land = data.land.map((polygon) => polygon.map(pairs));
-      world.coasts = world.land.flat();
-      world.borders = data.borders.map(pairs);
-    });
+  const meridian = (lon, limit = 90, step = 1) => {
+    const pts = [];
+    for (let lat = -limit; lat <= limit; lat += step) pts.push(project(lon, lat));
+    return pts;
+  };
+  const westEdge = meridian(-180), eastEdge = meridian(180).reverse();
+  world.ocean = [[...westEdge, ...eastEdge]];
+  world.rim = [[...westEdge, ...eastEdge, westEdge[0]]];
+  for (let lat = -75; lat <= 75; lat += 15) {
+    const parallel = [];
+    for (let lon = -180; lon <= 180; lon += 3) parallel.push(project(lon, lat));
+    world.graticule.push(parallel);
+  }
+  for (let lon = -165; lon <= 165; lon += 15) world.graticule.push(meridian(lon, 80, 2));
 
-  const view = new deck.OrbitView({ orbitAxis: 'Z' });
-  let viewState = { target: [0, 0, 0], zoom: 0, rotationX: TILT, rotationOrbit: 0, minRotationX: 5, maxRotationX: 90, minZoom: -12, maxZoom: 24 };
+  let still = false;
+  try { still = localStorage.getItem(STILL_KEY) === '1'; } catch { /* storage blocked */ }
 
-  // On the front page every line, its hotspot, marker and halo open that line's own page.
-  const picked = (info) => info?.object && scene.ids[info.layer.id === 'future' ? info.index : info.object.index];
-  let hovering = false;
+  const view = new deck.OrbitView({ orbitAxis: 'Z', fovy: FOVY });
+  let viewState = {
+    target: [0, 0, 0], zoom: 0, rotationX: TILT, rotationOrbit: still ? 0 : -14,
+    minRotationX: 8, maxRotationX: 90, minZoom: -12, maxZoom: 24,
+  };
+
+  const pickedIndex = (info) => (info?.object && typeof info.object.index === 'number' ? info.object.index : -1);
+  const picked = (info) => scene.ids[pickedIndex(info)] || null;
+  let hoveredIndex = -1;
+
   const deckgl = new deck.Deck({
     parent: container,
     views: view,
@@ -117,48 +287,55 @@
     onViewStateChange: ({ viewState: next }) => {
       viewState = next;
       deckgl.setProps({ viewState });
+      requestRender();
     },
     pickingRadius: 8,
-    // deck.gl doesn't reapply getCursor when the hover changes here, so onHover sets it.
     onHover: (info) => {
-      hovering = !single && Boolean(picked(info));
-      deckgl.getCanvas().style.cursor = hovering ? 'pointer' : 'grab';
+      const next = single ? -1 : pickedIndex(info);
+      if (next !== hoveredIndex) {
+        hoveredIndex = next;
+        const canvas = deckgl.getCanvas();
+        if (canvas) canvas.style.cursor = hoveredIndex >= 0 ? 'pointer' : 'grab';
+        requestRender();
+      }
     },
-    getCursor: ({ isDragging }) => (hovering ? 'pointer' : isDragging ? 'grabbing' : 'grab'),
+    getCursor: ({ isDragging }) => (hoveredIndex >= 0 ? 'pointer' : isDragging ? 'grabbing' : 'grab'),
     onLoad: () => {
       const canvas = deckgl.getCanvas();
-      canvas.tabIndex = 0;  // for the controller's keyboard support
+      canvas.tabIndex = 0;
       canvas.setAttribute('aria-hidden', 'true');
     },
     layers: [],
   });
 
-  // A click or tap (pointer down and up close together, quickly) opens the line under it. deck.gl's
-  // own onClick never fired here, though picking at the same point works.
   let pressed = null;
   container.addEventListener('pointerdown', (event) => {
     pressed = { x: event.clientX, y: event.clientY, time: performance.now() };
   });
+  container.addEventListener('pointercancel', () => { pressed = null; });
   container.addEventListener('pointerup', (event) => {
-    if (single || !pressed || performance.now() - pressed.time > 500
-      || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 5) return;
+    const down = pressed;
+    pressed = null;
+    if (single || !down || performance.now() - down.time > 500
+      || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5) return;
     const box = container.getBoundingClientRect();
     const id = picked(deckgl.pickObject({ x: event.clientX - box.left, y: event.clientY - box.top, radius: 8 }));
     if (id) location.href = new URL(`line/${id}`, ROOT).href;
   });
 
-  // Zoom in as far as the box (8 corners, at every bearing) fits, centred on its middle.
+  // Fit all 8 corners of the space-time volume comfortably between the floating header and controls.
   function fit() {
     const width = container.clientWidth, height = container.clientHeight;
     if (!width || !height) return;
-    const h = scene.side / 2;
-    const corners = [0, scene.side].flatMap((z) => [[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, y]) => [x, y, z]));
-    const target = [0, 0, scene.side / 2];
+    const h = scene.side / 2, topZ = scene.heightKm;
+    const corners = [0, topZ].flatMap((z) => [[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, y]) => [x, y, z]));
+    const target = [0, 0, topZ * .46];
+    const minX = width * .07, maxX = width * .93, minY = height * .15, maxY = height * .9;
     const fits = (zoom) => [0, 15, 30, 45, 60, 75].every((rotationOrbit) => {
       const viewport = view.makeViewport({ width, height, viewState: { ...viewState, target, zoom, rotationOrbit } });
       return corners.every((corner) => {
         const [x, y] = viewport.project(corner);
-        return Math.abs(x - width / 2) <= width * .45 && Math.abs(y - height / 2) <= height * .425;
+        return x >= minX && x <= maxX && y >= minY && y <= maxY;
       });
     });
     let low = -12, high = 24;
@@ -166,11 +343,12 @@
       const mid = (low + high) / 2;
       if (fits(mid)) low = mid; else high = mid;
     }
+    kmPerPx = 2 ** -low;
     viewState = { ...viewState, target, zoom: low, rotationX: TILT };
     deckgl.setProps({ viewState });
+    requestRender();
   }
 
-  // Where a line is at time s, or null before its birth. After its last stop it stays there.
   function placeAt(line, s) {
     if (s < line[0].t) return null;
     for (let i = 1; i < line.length; i++) {
@@ -184,7 +362,6 @@
     return { t: s, x: last.x, y: last.y };
   }
 
-  // The stretch of a line between two times, or null if it doesn't exist then.
   function stretch(line, from, to) {
     from = Math.max(from, line[0].t);
     to = Math.min(to, line[line.length - 1].t);
@@ -192,136 +369,329 @@
     return [placeAt(line, from), ...line.filter((p) => p.t > from && p.t < to), placeAt(line, to)];
   }
 
-  // s: the present, 0 (earliest birth) to 1 (today). h: the plane's height in the box; equal to s
-  // when the plane moves, STILL_HEIGHT when it is still and the lines slide down by s - h instead.
-  function layers(s, h, fade, pulse) {
-    const { lines } = scene;
+  const NO_DEPTH = { depthWriteEnabled: false, depthCompare: 'always' };
+
+  function layers(s, h, opacity, time) {
+    const { lines, heightKm } = scene;
     const dark = darkScheme.matches;
     const lift = h - s;
-    const at = (p) => [p.x, p.y, (p.t + lift) * scene.side];
+    const planeZ = h * heightKm;
+    const at = (p) => [p.x, p.y, (p.t + lift) * heightKm];
     const base = (index) => tokens.lines[scene.colors[index] % tokens.lines.length];
-    const color = (index, alpha) => [...base(index), alpha];
-    // The hotspot is brighter than the line: lighter in dark mode, deeper on the light page.
-    const hot = (index, alpha) => [...mix(base(index), dark ? [255, 255, 255] : [0, 0, 0], dark ? .45 : .15), alpha];
-    // billboard: face the camera, so vertical stretches (staying in one place) stay visible.
-    const pixels = { widthUnits: 'pixels', capRounded: true, jointRounded: true, billboard: true };
-    const triggers = { getColor: theme, getFillColor: theme, getLineColor: theme };
-    const common = { opacity: fade, pickable: !single, updateTriggers: triggers };
-    // The plane: the world moved under the box's centre and lifted to height h. It neither writes
-    // nor tests depth, so it dims the past drawn before it and never hides the future or hotspots.
-    const plane = {
-      opacity: fade, updateTriggers: triggers,
-      modelMatrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -scene.centre[0], -scene.centre[1], h * scene.side, 1],
-      parameters: { depthWriteEnabled: false, depthCompare: 'always' },
+    const focus = (index) => (hoveredIndex < 0 ? 0 : hoveredIndex === index ? 1 : -1);
+    const alphaScale = (index, normal, focused, dimmed) => {
+      const f = focus(index);
+      return f > 0 ? focused : f < 0 ? dimmed : normal;
     };
-    const span = HOTSPOT_YEARS / (scene.now - scene.t0);
-    const present = lines.map((line, index) => {
+    // Worldlines are shaded tubes facing the camera; the map's lines lie flat on the plane like ink.
+    const tubes = {
+      widthUnits: 'common', widthMinPixels: 1, widthMaxPixels: 48, capRounded: true, jointRounded: true, billboard: true,
+      extensions: [solid], solidPresentZ: planeZ, solidReach: GRADIENT_REACH * heightKm, solidGlow: 1,
+    };
+    const ink = { widthUnits: 'common', widthMinPixels: .3, widthMaxPixels: 24, capRounded: true, jointRounded: true, billboard: false };
+    const beads = { radiusUnits: 'common', billboard: true, extensions: [solid], solidSphere: true };
+    const triggers = {
+      getColor: `${theme}:${hoveredIndex}`,
+      getFillColor: `${theme}:${hoveredIndex}`,
+      getLineColor: `${theme}:${hoveredIndex}`,
+      getWidth: `${hoveredIndex}:${kmPerPx}`,
+      getRadius: `${hoveredIndex}:${kmPerPx}`,
+    };
+    const common = { opacity, pickable: !single, parameters: NO_DEPTH, updateTriggers: triggers };
+    const modelMatrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -scene.centre[0], -scene.centre[1], planeZ, 1];
+    const planeStatic = { opacity, pickable: false, modelMatrix, updateTriggers: { getColor: theme, getFillColor: theme } };
+
+    const present = [], unborn = [], futures = [];
+
+    lines.forEach((line, index) => {
+      const fut = stretch(line, s, 1);
+      if (fut) futures.push({ index, path: fut.map(at) });
+
       const point = placeAt(line, s);
-      if (!point) return null;
-      const near = stretch(line, s - span, s + span);
-      return { index, marker: at(point), path: [...line.filter((p) => p.t < s).map(at), at(point)], hot: near && near.map(at) };
-    }).filter(Boolean);
-    const hotspots = present.filter((d) => d.hot);
+      if (!point) {
+        unborn.push({ index, anchor: [line[0].x, line[0].y, planeZ] });
+        return;
+      }
+      const pastStretch = stretch(line, line[0].t, s);
+      const phase = reduceMotion.matches ? .5 : (1 + Math.sin(time / PULSE_MS * 2 * Math.PI + index * 1.15)) / 2;
+      present.push({
+        index,
+        pulse: phase,
+        birth: at(line[0]),
+        marker: at(point),
+        past: pastStretch ? pastStretch.map(at) : [at(line[0]), at(point)],
+      });
+    });
+
     return [
+      // Past worldlines and birth beads sit softly beneath the plane (~50% quieter so visual focus
+      // stays on the present and future), brightening towards the plane.
+      new deck.ScatterplotLayer({
+        id: 'birth-dots', data: present, getPosition: (d) => d.birth,
+        getRadius: (d) => km(focus(d.index) > 0 ? 3.4 : 2.6), radiusMinPixels: 1.2, radiusMaxPixels: 18,
+        getFillColor: (d) => [...base(d.index), alphaScale(d.index, 105, 165, 36)],
+        ...beads, ...common,
+      }),
       new deck.PathLayer({
-        id: 'past', data: present, getPath: (d) => d.path,
-        getColor: (d) => color(d.index, 235), getWidth: 3, ...pixels, ...common,
+        id: 'past', data: present, getPath: (d) => d.past,
+        getColor: (d) => [...base(d.index), alphaScale(d.index, 118, 175, 40)],
+        getWidth: (d) => km(focus(d.index) > 0 ? 3.8 : 2.9),
+        ...tubes, ...common,
+      }),
+
+      // The "now" plane: land writes depth first, and ocean uses depthBias so it never paints
+      // over land (preventing double-alpha occlusion over continents while filling lake holes).
+      new deck.SolidPolygonLayer({
+        id: 'land', data: world.land, getPolygon: (d) => d,
+        getFillColor: [...tokens.land, dark ? 192 : 182],
+        ...planeStatic,
+        parameters: { depthWriteEnabled: true, depthCompare: 'less' },
       }),
       new deck.SolidPolygonLayer({
-        id: 'ocean', data: world.ocean, getPolygon: (d) => d, getFillColor: [...tokens.ocean, 150], ...plane,
+        id: 'ocean', data: world.ocean, getPolygon: (d) => d,
+        getFillColor: [...tokens.ocean, dark ? 160 : 148],
+        ...planeStatic,
+        parameters: { depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2 },
       }),
-      new deck.SolidPolygonLayer({
-        id: 'land', data: world.land, getPolygon: (d) => d, getFillColor: [...tokens.land, 180], ...plane,
+      ...(world.lakes.length ? [new deck.SolidPolygonLayer({
+        id: 'lakes', data: world.lakes, getPolygon: (d) => d,
+        getFillColor: [...tokens.ocean, dark ? 185 : 175],
+        ...planeStatic,
+        parameters: NO_DEPTH,
+      })] : []),
+      new deck.PathLayer({
+        id: 'graticule', data: world.graticule, getPath: (d) => d,
+        getColor: [...tokens.graticule, dark ? 65 : 58], getWidth: km(.6),
+        ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
       new deck.PathLayer({
-        id: 'coasts', data: world.coasts, getPath: (d) => d, getColor: [...tokens.coast, 255], getWidth: 1,
-        ...pixels, ...plane,
+        id: 'borders', data: world.borders, getPath: (d) => d,
+        getColor: [...tokens.border, dark ? 200 : 210], getWidth: km(.7),
+        ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
       new deck.PathLayer({
-        id: 'borders', data: world.borders, getPath: (d) => d, getColor: [...tokens.border, 255], getWidth: .8,
-        ...pixels, ...plane,
+        id: 'coasts', data: world.coasts, getPath: (d) => d,
+        getColor: [...tokens.coast, dark ? 225 : 235], getWidth: km(.95),
+        ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
       new deck.PathLayer({
-        id: 'future', data: lines, getPath: (line) => line.map(at),
-        getColor: (_, { index }) => color(index, 80), getWidth: 2, ...pixels, ...common,
+        id: 'rim', data: world.rim, getPath: (d) => d,
+        getColor: [...tokens.coast, dark ? 185 : 200], getWidth: km(1),
+        ...ink, ...planeStatic, parameters: NO_DEPTH,
       }),
-      new deck.PathLayer({
-        id: 'hotspot-glow', data: hotspots, getPath: (d) => d.hot,
-        getColor: (d) => color(d.index, dark ? 90 : 70), getWidth: 12, ...pixels, ...common,
-      }),
-      new deck.PathLayer({
-        id: 'hotspot', data: hotspots, getPath: (d) => d.hot,
-        getColor: (d) => hot(d.index, 255), getWidth: 5, ...pixels, ...common,
-      }),
-      // A soft halo in dark mode and a ring on the light page, lying on the plane and breathing.
+
+      // Subtle birth-place rings on the plane for lines not yet born, then clear future paths.
       new deck.ScatterplotLayer({
-        id: 'halos', data: present, getPosition: (d) => d.marker, radiusUnits: 'pixels', getRadius: 11 + 4 * pulse,
-        stroked: !dark, filled: dark, lineWidthUnits: 'pixels', getLineWidth: 1.5,
-        getFillColor: (d) => color(d.index, 90), getLineColor: (d) => color(d.index, 220), ...common,
-        updateTriggers: { ...triggers, getRadius: pulse },
+        id: 'unborn-anchors', data: unborn, getPosition: (d) => d.anchor,
+        radiusUnits: 'common', billboard: false, stroked: true, filled: false,
+        lineWidthUnits: 'common', getLineWidth: km(1), lineWidthMinPixels: .5,
+        getRadius: km(3.5), radiusMinPixels: 1.5, radiusMaxPixels: 24,
+        getLineColor: (d) => [...base(d.index), alphaScale(d.index, 85, 160, 30)],
+        ...common, pickable: false,
+      }),
+      new deck.PathLayer({
+        id: 'future', data: futures, getPath: (d) => d.path,
+        getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 168 : 158, 235, 52)],
+        getWidth: (d) => km(focus(d.index) > 0 ? 3.9 : 3),
+        ...tubes, ...common,
+      }),
+
+      // Soft Gaussian bloom and a lit bead where each line meets the plane.
+      new deck.IconLayer({
+        id: 'glow', data: present,
+        iconAtlas: glowAtlas, iconMapping: GLOW_MAPPING, getIcon: () => 'glow',
+        getPosition: (d) => d.marker, sizeUnits: 'common', billboard: true, alphaCutoff: .001,
+        getSize: (d) => km((focus(d.index) > 0 ? 40 : 30) + 4 * d.pulse), sizeMinPixels: 12, sizeMaxPixels: 220,
+        getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 165 : 105, dark ? 215 : 150, 40)],
+        opacity, pickable: false, parameters: NO_DEPTH,
+        updateTriggers: { getColor: `${theme}:${hoveredIndex}`, getSize: `${hoveredIndex}:${time}:${kmPerPx}` },
       }),
       new deck.ScatterplotLayer({
-        id: 'markers', data: present, getPosition: (d) => d.marker, radiusUnits: 'pixels', getRadius: 5,
-        getFillColor: (d) => hot(d.index, 255), ...common,
+        id: 'markers', data: present, getPosition: (d) => d.marker,
+        getRadius: (d) => km(focus(d.index) > 0 ? 6.8 : 5.6), radiusMinPixels: 2.5, radiusMaxPixels: 36,
+        getFillColor: (d) => [...base(d.index), alphaScale(d.index, 255, 255, 130)],
+        ...beads, ...common,
       }),
     ];
   }
 
-  // Rotate slowly, except for a while after the visitor moves the view themselves.
-  let idleUntil = 0, start = performance.now(), last = start;
-  const busy = () => { idleUntil = performance.now() + IDLE_MS; };
+  // Smooth auto-orbit that pauses during interaction, line hover or "Keep the map still".
+  let idleUntil = 0, orbitRate = 0, aligningNorth = false;
+  const busy = (event) => {
+    if (event?.type === 'pointerdown' || event?.type === 'touchstart' || event?.type === 'keydown') {
+      aligningNorth = false;
+    }
+    idleUntil = performance.now() + IDLE_MS;
+    requestRender();
+  };
   for (const type of ['pointerdown', 'wheel', 'touchstart', 'keydown']) container.addEventListener(type, busy, { passive: true });
-  container.addEventListener('pointermove', (event) => event.buttons && busy(), { passive: true });
+  container.addEventListener('pointermove', (event) => event.buttons && busy(event), { passive: true });
 
-  // "Keep the map still", remembered per browser. stillness eases between 0 (plane moves) and 1.
-  let still = false;
-  try { still = localStorage.getItem(STILL_KEY) === '1'; } catch { /* storage blocked */ }
+  // "Keep the map still", remembered per browser: holds the plane at mid-height, aligns North
+  // upwards (rotationOrbit = 0) and stops auto-rotation.
   let stillness = still ? 1 : 0;
   const showToggle = () => stillToggle.setAttribute('aria-pressed', String(still));
   showToggle();
   stillToggle.addEventListener('click', () => {
     still = !still;
+    if (still) {
+      orbitRate = 0;
+      if (reduceMotion.matches) viewState = { ...viewState, rotationOrbit: 0 };
+      else aligningNorth = true;
+    } else {
+      aligningNorth = false;
+    }
     showToggle();
     try { localStorage.setItem(STILL_KEY, still ? '1' : '0'); } catch { /* storage blocked */ }
+    requestRender();
   });
 
-  let shownYear = '';
-  function frame(time) {
-    const dt = time - last;
-    last = time;
-    let s = 1, fade = 1, pulse = 0;
-    if (!reduceMotion.matches) {
-      const elapsed = (time - start) % (SWEEP_MS + HOLD_MS);
-      s = Math.min(1, elapsed / SWEEP_MS);
-      fade = Math.min(1, elapsed / FADE_MS, (SWEEP_MS + HOLD_MS - elapsed) / FADE_MS);
-      pulse = (1 + Math.sin(time / PULSE_MS * 2 * Math.PI)) / 2;
-      if (time > idleUntil) viewState = { ...viewState, rotationOrbit: viewState.rotationOrbit + dt * .0035 };
+  // Timeline play/pause and manual year scrubbing.
+  let paused = reduceMotion.matches;
+  let elapsed = reduceMotion.matches ? SWEEP_MS : 0;
+  let manualS = reduceMotion.matches ? 1 : null;
+
+  function syncPlayButton() {
+    if (!playButton) return;
+    playButton.dataset.paused = String(paused);
+    const label = paused ? 'Play animation' : 'Pause animation';
+    playButton.setAttribute('aria-label', label);
+    playButton.title = label;
+  }
+  syncPlayButton();
+
+  function syncScrubber(s, yearText) {
+    if (!scrubInput) return;
+    const raw = String(Math.round(s * 1000));
+    if (document.activeElement !== scrubInput) scrubInput.value = raw;
+    scrubInput.style.setProperty('--attr-min', scrubInput.min || '0');
+    scrubInput.style.setProperty('--attr-max', scrubInput.max || '1000');
+    scrubInput.style.setProperty('--control-value', scrubInput.value);
+    scrubInput.setAttribute('aria-valuetext', yearText);
+  }
+
+  playButton?.addEventListener('click', () => {
+    paused = !paused;
+    if (!paused && manualS !== null) {
+      // Resume sweeping cleanly from the scrubbed moment (or restart if already at today).
+      elapsed = manualS >= .995 ? 0 : invertSweep(manualS) * SWEEP_MS;
+      manualS = null;
     }
-    stillness += ((still ? 1 : 0) - stillness) * Math.min(1, dt / 250);
+    syncPlayButton();
+    requestRender();
+  });
+
+  scrubInput?.addEventListener('input', () => {
+    paused = true;
+    manualS = Number(scrubInput.value) / 1000;
+    syncPlayButton();
+    requestRender();
+  });
+
+  reduceMotion.addEventListener('change', () => {
+    paused = reduceMotion.matches;
+    if (paused) manualS = 1;
+    else { manualS = null; elapsed = 0; }
+    syncPlayButton();
+    requestRender();
+  });
+
+  let ready = false, intro = 1, lastTime = 0, rafId = 0, shownYear = '';
+
+  function progressAt(ms) {
+    const cycle = ms % CYCLE_MS;
+    if (cycle < SWEEP_MS) return easeSweep(cycle / SWEEP_MS);
+    if (cycle < SWEEP_MS + HOLD_MS) return 1;
+    return 1 - smoothstep((cycle - SWEEP_MS - HOLD_MS) / RESET_MS);
+  }
+
+  function requestRender() {
+    if (ready && !rafId) {
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  function frame(time) {
+    rafId = 0;
+    const dt = Math.min(64, Math.max(0, time - lastTime));
+    lastTime = time;
+
+    if (intro < 1) intro = Math.min(1, intro + dt / INTRO_MS);
+    const introOpacity = 1 - Math.pow(1 - intro, 3);
+
+    const animating = !paused && scene.lines.length > 0;
+    if (animating) elapsed = (elapsed + dt) % CYCLE_MS;
+    const s = scene.lines.length === 0 ? 1 : (manualS !== null ? manualS : progressAt(elapsed));
+
+    if (aligningNorth) {
+      const diff = ((((0 - viewState.rotationOrbit) % 360) + 540) % 360) - 180;
+      if (Math.abs(diff) < .08 || reduceMotion.matches) {
+        viewState = { ...viewState, rotationOrbit: 0 };
+        aligningNorth = false;
+      } else {
+        viewState = { ...viewState, rotationOrbit: viewState.rotationOrbit + diff * Math.min(1, dt / 150) };
+      }
+    } else {
+      const canOrbit = !still && !reduceMotion.matches && !paused && hoveredIndex < 0 && time > idleUntil;
+      const targetOrbit = canOrbit ? 1 : 0;
+      orbitRate += (targetOrbit - orbitRate) * Math.min(1, dt / 700);
+      if (orbitRate > .001) {
+        viewState = { ...viewState, rotationOrbit: viewState.rotationOrbit + dt * .0032 * orbitRate };
+      }
+    }
+
+    const targetStill = still ? 1 : 0;
+    stillness += (targetStill - stillness) * Math.min(1, dt / 240);
     const h = s + (STILL_HEIGHT - s) * stillness;
-    const year = String(Math.floor(scene.t0 + s * (scene.now - scene.t0)));
-    if (year !== shownYear) yearLabel.textContent = shownYear = year;
-    yearLabel.style.opacity = fade;
-    deckgl.setProps({ viewState, layers: layers(s, h, fade, pulse) });
-    requestAnimationFrame(frame);
+
+    const currentYear = Math.floor(Math.min(scene.now, scene.t0 + s * (scene.now - scene.t0)));
+    const yearText = String(currentYear);
+    if (yearText !== shownYear) yearLabel.textContent = shownYear = yearText;
+    syncScrubber(s, yearText);
+
+    deckgl.setProps({ viewState, layers: layers(s, h, introOpacity, time) });
+
+    if (animating || intro < 1 || aligningNorth || orbitRate > .002 || Math.abs(targetStill - stillness) > .002) {
+      rafId = requestAnimationFrame(frame);
+    }
   }
 
   darkScheme.addEventListener('change', () => {
     tokens = readTokens();
     theme += 1;
+    requestRender();
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) requestRender();
   });
   new ResizeObserver(fit).observe(container);
 
-  // The front page shows every approved worldline; a line's own page shows just that one.
-  fetch(new URL(single ? `api/worldlines/${single}` : 'api/worldlines', ROOT))
+  const worldReady = fetch(new URL('assets/world.json', ROOT))
     .then((response) => (response.ok ? response.json() : null))
-    .catch(() => null)
-    .then((data) => {
-      if (single && !data) document.getElementById('missing').hidden = false;
-      const worldlines = single ? [data].filter(Boolean) : data || [];
-      scene = buildScene(worldlines);
-      container.dataset.worldlines = String(scene.lines.length);
-      fit();
-      requestAnimationFrame(frame);
-    });
+    .catch(() => null);
+  const linesReady = fetch(new URL(single ? `api/worldlines/${single}` : 'api/worldlines', ROOT))
+    .then((response) => (response.ok ? response.json() : null))
+    .catch(() => null);
+
+  Promise.all([worldReady, linesReady]).then(([worldData, lineData]) => {
+    if (worldData) {
+      world.land = worldData.land.map((polygon) => polygon.map(pairs));
+      world.lakes = (worldData.lakes || []).map((polygon) => polygon.map(pairs));
+      world.coasts = world.land.flat();
+      world.borders = worldData.borders.map(pairs);
+    }
+    if (single && !lineData) document.getElementById('missing').hidden = false;
+    const worldlines = single ? [lineData].filter(Boolean) : lineData || [];
+    scene = buildScene(worldlines);
+    container.dataset.worldlines = String(scene.lines.length);
+    if (timeline) {
+      timeline.hidden = scene.lines.length === 0;
+      if (yearStart) yearStart.textContent = String(Math.floor(scene.t0));
+      if (yearEnd) yearEnd.textContent = String(Math.floor(scene.now));
+    }
+    intro = reduceMotion.matches ? 1 : 0;
+    ready = true;
+    fit();
+  });
 })();

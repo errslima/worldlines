@@ -1,8 +1,9 @@
 """Build static/assets/world.json, the plane's world map, from world-atlas's countries-50m.json.
 
-    python3 scripts/build-world.py countries-50m.json static/assets/world.json
+    python3 scripts/build-world.py countries-50m.json static/assets/world.json [ne_50m_lakes.geojson]
 
-Natural Earth 1:50m via https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json (TopoJSON).
+Natural Earth 1:50m via https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json (TopoJSON),
+plus optional Natural Earth 1:50m lakes GeoJSON for major inland water bodies.
 `borders` are the edges shared by two countries, minus the polygons' artificial edges (along and
 across the antimeridian, and near the poles). Each line is a flat list [lon, lat, lon, lat, …]
 rounded to 0.01° (about 1 km, finer than the 1:50m data).
@@ -126,7 +127,23 @@ def rings(geometry):
     return []
 
 
-def main(source, target):
+def geojson_polygons(source):
+    with open(source) as file:
+        features = json.load(file)['features']
+    polygons = []
+    for feature in features:
+        geometry = feature.get('geometry') or {}
+        raw = geometry['coordinates'] if geometry.get('type') == 'MultiPolygon' else (
+            [geometry['coordinates']] if geometry.get('type') == 'Polygon' else [])
+        for poly in raw:
+            outer = unwrap([(round(x, 2), round(y, 2)) for x, y, *_ in poly[0]])
+            xs = [x for x, _ in outer]
+            if min(xs) >= -180 and max(xs) <= 180 and len(outer) >= 4:
+                polygons.append([flat(outer)] + [flat([(x, y) for x, y, *_ in hole]) for hole in poly[1:]])
+    return polygons
+
+
+def main(source, target, lakes_source=None):
     with open(source) as file:
         topology = json.load(file)
     arcs = decode_arcs(topology)
@@ -139,9 +156,12 @@ def main(source, target):
         'land': [polygon for geometry in topology['objects']['land']['geometries']
                  for polygon in land_polygons(arcs, geometry)],
     }
+    if lakes_source:
+        world['lakes'] = geojson_polygons(lakes_source)
     with open(target, 'w') as file:
         json.dump(world, file, separators=(',', ':'))
-    print(f"{len(world['borders'])} borders, {len(world['land'])} land polygons -> {target}")
+    extra = f", {len(world['lakes'])} lakes" if 'lakes' in world else ''
+    print(f"{len(world['borders'])} borders, {len(world['land'])} land polygons{extra} -> {target}")
 
 
 if __name__ == '__main__':

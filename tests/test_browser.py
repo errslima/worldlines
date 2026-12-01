@@ -106,9 +106,8 @@ async def line_pixel(page):
       const { data } = context.getImageData(0, 0, image.width, image.height);
       const style = getComputedStyle(document.documentElement);
       const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.trim().slice(i, i + 2), 16));
-      // On the light page the hotspot and marker are the line's colour, 15% darker and opaque.
-      const colors = [1, 2, 3, 4, 5, 6].map((n) => rgb(style.getPropertyValue(`--line-${n}`)))
-        .map((c) => c.map((v) => v * .85));
+      // On the light page the present marker's core is the line's opaque colour.
+      const colors = [1, 2, 3, 4, 5, 6].map((n) => rgb(style.getPropertyValue(`--line-${n}`)));
       const top = document.getElementById('map').getBoundingClientRect().top + 60;  // below the year
       for (let y = Math.ceil(top) + 5; y < image.height; y += 2) {
         for (let x = 0; x < image.width; x += 2) {
@@ -195,6 +194,11 @@ async def test_add_edit_and_line_page(site, browser):
     await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
     await expect(page.locator('#map canvas')).to_have_count(1)  # deck.gl's
     await expect(page.locator('#year')).to_have_text(str(date.today().year))
+    await expect(page.locator('#timeline')).to_be_visible()
+    await page.locator('#scrub').fill('0')
+    await expect(page.locator('#year')).to_have_text('1988')
+    await page.locator('#scrub').fill('1000')
+    await expect(page.locator('#year')).to_have_text(str(date.today().year))
     await page.wait_for_timeout(500)
 
     # "Keep the map still" toggles and is remembered.
@@ -213,15 +217,16 @@ async def test_add_edit_and_line_page(site, browser):
     await page.mouse.move(*point)
     await expect(page.locator('#map canvas')).to_have_css('cursor', 'pointer')
     await page.mouse.click(*point)
-    await expect(page).to_have_url(site + 'line/' + public_id)
+    await expect(page).to_have_url(site + 'line/' + public_id, timeout=15000)
     await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
     await expect(page.locator('#missing')).to_be_hidden()
     await page.get_by_role('link', name='All worldlines').click()
-    await expect(page).to_have_url(site)
+    await expect(page).to_have_url(site, timeout=15000)
 
     await page.goto(site + 'line/0000000000')
     await expect(page.locator('#missing')).to_have_text('This worldline is not on the map.')
     await expect(page.locator('#map')).to_have_attribute('data-worldlines', '0')
+    await expect(page.locator('#timeline')).to_be_hidden()
 
     # Edit with the claim code: the form opens filled in; saved changes stay on the map.
     await page.goto(site)

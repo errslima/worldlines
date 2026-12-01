@@ -293,10 +293,12 @@
     const shrink = Math.cos(((Math.min(...lats) + Math.max(...lats)) / 2) * Math.PI / 180);
     const xs = stops.map(([, place]) => place.lon * shrink);
     const midX = (Math.min(...xs) + Math.max(...xs)) / 2, midY = (Math.min(...lats) + Math.max(...lats)) / 2;
-    const extent = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...lats) - Math.min(...lats)) || 1;
-    const scale = 1.6 / extent;
-    cube.setLines([stops.map(([t, place], i) =>
-      [(t - t0) / (t1 - t0 || 1), (xs[i] - midX) * scale, -(place.lat - midY) * scale])]);
+    const extent = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...lats) - Math.min(...lats), .18);
+    const scale = 1.55 / extent;
+    cube.setLines(
+      [stops.map(([t, place], i) => [(t - t0) / (t1 - t0 || 1), (xs[i] - midX) * scale, -(place.lat - midY) * scale])],
+      { startYear: Math.floor(t0), endYear: Math.floor(t1) },
+    );
   }
 
   function check() {

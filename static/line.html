@@ -19,7 +19,18 @@
   <main class="stage">
     <div id="map" role="region"
       aria-label="One person's worldline in space and time, slowly rotating: it rises through time from where they were born, stays vertical while they live in one place and moves sideways when they move. A see-through map of the world rises through it, marking the present moment, and the line glows where it meets the plane."></div>
-    <p class="year" id="year" aria-hidden="true"></p>
+    <div class="time-hud">
+      <p class="year" id="year" aria-hidden="true"></p>
+      <div class="scrubber" id="timeline" hidden>
+        <button type="button" class="play-button" id="play-pause" data-paused="false" aria-label="Pause animation">
+          <svg class="icon-pause" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M2.5 2h2.2v8H2.5zm4.8 0h2.2v8H7.3z"/></svg>
+          <svg class="icon-play" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M3 2l7 4-7 4z"/></svg>
+        </button>
+        <span class="bound" id="year-start" aria-hidden="true"></span>
+        <input type="range" class="scrub" id="scrub" min="0" max="1000" step="1" value="1000" aria-label="Present year">
+        <span class="bound" id="year-end" aria-hidden="true"></span>
+      </div>
+    </div>
     <button type="button" class="toggle" id="still" aria-pressed="false">Keep the map still</button>
     <p class="attribution">Map: <a href="https://www.naturalearthdata.com/">Natural Earth</a></p>
     <p class="notice" id="missing" role="status" hidden>This worldline is not on the map.</p>

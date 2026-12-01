@@ -14,7 +14,7 @@ when something changes.
 
 | Area | State |
 | --- | --- |
-| Front page: approved worldlines in space and time, cut by a rising Equal Earth world map with glowing hotspots | Live |
+| Front page: approved worldlines in space and time, cut by a rising Equal Earth world map, glowing where they meet it | Live |
 | A worldline's own page (`line/<id>`), opened by clicking its line, zoomed to it alone | Live |
 | Add page: birth stay, other stays, address search, live preview | Live |
 | Anonymous submission: public ID and secret claim code (copy, download) | Live |
@@ -27,80 +27,96 @@ when something changes.
 
 ### Front page (`/`)
 
-- A header reading **"The worldlines project"** top left, and an **"Add my worldline"**
-  button top right that links to the add page.
-- Apart from the header, only the map, the year and the **"Keep the map still"** toggle: no other
-  text (the compact attribution aside) and no link back to the 1f517 projects index.
-- **The map** (`static/assets/map.js`) shows all **approved** worldlines in space and time. It
-  **automatically centres on the places where worldlines exist**, zooming out as they spread;
-  with none it shows Europe and the Atlantic.
+- A translucent header floating over the full-bleed stage, reading **"The worldlines project"**
+  top left, with **"Edit my worldline"** and an **"Add my worldline"** button top right.
+- Apart from the header, only the map, the year with its compact timeline scrubber and play/pause
+  control, and the **"Keep the map still"** toggle: no other text (the compact attribution aside)
+  and no link back to the 1f517 projects index.
+- **The map** (`static/assets/map.js`) shows all **approved** worldlines in space and time over a
+  softly lit radial background. It **automatically centres on the places where worldlines exist**,
+  zooming out as they spread; with none it shows Europe and the Atlantic.
   - **No ground map.** The only map is the **"now" plane**: the whole world in the **Equal Earth
-    projection**, with muted fills (ocean `--plane-ocean`, land `--plane-land`), muted country
-    borders (`--plane-border`) and coastlines (`--plane-coast`), and no labels. The colours are
-    deliberately quiet so the worldlines stand out. The fills are partly see-through (ocean
-    alpha 150, land 180), so the past shows, dimmed, below the plane; the future is above it.
-  - **Time** runs upward as altitude, from the earliest birth to today. The full span is as tall
-    as the area the view fits is wide (a square around all places with a 25% margin, at least
-    2.5 km). This invisible box is only used to frame the view; nothing draws it.
-  - **The plane moves by default:** the camera stays put and the plane rises through the lines,
-    from the earliest birth to today (growing as it nears the camera). **"Keep the map still"**
-    (a toggle bottom left, remembered per browser in `localStorage`) holds the plane at mid-height
-    and slides the worldlines down through it instead. Switching eases over a quarter of a second.
-  - **Lines:** each worldline follows the Path rules below, as straight segments between projected
-    places. The past is solid (alpha 235) and the future faint (alpha 80).
-  - **The present glows** where each line meets the plane, as a **hotspot**: the line within
-    1 year either side of the present is drawn brighter and wider with a soft glow, and a marker
-    lies on the plane with a slowly breathing halo. In dark mode the hotspot is lighter than the
-    line and the halo is a soft disc; on the light page it is deeper and the halo is a ring.
+    projection**, with quiet archival fills (ocean `--plane-ocean`, land `--plane-land`), a fine
+    hairline 15° graticule (`--plane-graticule`), crisp thin country borders (`--plane-border`),
+    coastlines and outer globe rim (`--plane-coast`), and no labels. Land writes depth first and
+    ocean uses polygon depth bias so the two fills never stack alpha: the past shows softly dimmed
+    below the plane, while the future rises clearly above it.
+  - **Time** runs upward as altitude, from the earliest birth to today. The spatial floor frames a
+    square around all places with a 28% margin and a ~420 km regional minimum (so single-city
+    worldlines still show nearby coastlines and borders), with altitude scaled to 72% of that span.
+  - **The plane moves by default:** the camera stays put and the plane sweeps through the lines,
+    from the earliest birth to today. **"Keep the map still"** (a toggle bottom left, remembered
+    per browser in `localStorage`) holds the plane at mid-height, slides the worldlines down
+    through it instead, smoothly orients the map with North facing upwards, and stops
+    auto-rotation. Switching eases over a quarter of a second.
+  - **Lines:** each worldline derives its stops from `WorldlinePath.path` (Path rules below). Stays
+    stand vertical with a small birth node at their start (and a faint anchor ring on the plane
+    before birth); moves curve smoothly out of vertical along great-circle arcs and ease back to
+    vertical at the destination. Past stretches below the plane are drawn softly (~50% dimmer) and
+    dimmed further by the map so visual focus stays on the present and the future stretches clipped
+    above the plane.
+  - **Solid lines:** worldlines are shaded as lit tubes and the birth nodes and present markers as
+    lit beads, with the light from the upper left of the screen (the `SolidShading` deck.gl
+    extension in `map.js`, which shades in the fragment shader and leaves picking alone).
+  - **Real-world scale:** all line widths and marker, bead and bloom sizes are in km, so they grow
+    when zooming in and shrink when zooming out, like ink on a map. They are set so the fitted view
+    looks as designed, with pixel floors and ceilings so nothing vanishes or swamps the screen.
+    The map's lines lie flat on the plane; worldlines face the camera.
+  - **The present glows** where each line meets the plane: each line brightens and turns opaque
+    along a smooth Gaussian in time around the plane (reaching about 4% of the timeline either
+    way), so it fades evenly into the past and the future. A soft radial bloom (`IconLayer`)
+    breathes gently around the crossing, with a lit bead at the present. (A bright wake behind the
+    crossing and a pulsing ripple ring were dropped on 2026-12-01.)
+  - **Hovering and clicking a line:** on the front page, hovering a line (within 8 px) highlights
+    it, gently dims other lines, pauses auto-rotation and turns the pointer into a hand. Clicking
+    its past or future stretch or its marker (pointer down and up within 5 px and 500 ms, picked
+    with `deck.pickObject`) opens that worldline's own page.
   - **Colours:** a line's colour (`--line-1` … `--line-6`) follows its place among approved
     worldlines, oldest first (the API's `index`), so it stays the same on the line's own page and
     when others are added.
-  - **Clicking a line** (its past or future stretch, hotspot, marker or halo, within 8 px) opens
-    that worldline's own page. The pointer turns into a hand over a line. A click is a pointer
-    down and up within 5 px and 500 ms, picked with `deck.pickObject`: deck.gl's own `onClick`
-    never fired in this setup, although picking at the same point works.
-  - **Year label:** the year of the present, large, top left of the map.
-  - **Animation:** the plane sweeps from the earliest birth to today in 14 s, holds at today for
-    3 s (every line has sunk in and only the hotspots show where everyone lives now), then fades
-    out and back in at the start. The view rotates slowly; rotation pauses for 8 s after the
-    visitor drags, zooms or uses the keyboard. With `prefers-reduced-motion` there's no rotation
-    or breathing and the present stays at today.
-  - **Camera and controls:** deck.gl's `OrbitView` around the vertical axis, looking down 35° from
-    the horizon (55° from straight down). Dragging orbits, Shift-drag or right-drag pans, and
-    scrolling zooms; it can't tilt below 5°. The zoom is the largest at which the box's 8 corners
-    fit the screen at every bearing, with the box's middle centred.
+  - **Year label and scrubber:** the year of the present, large, top left of the stage, paired
+    (when worldlines exist) with a compact play/pause button and range scrubber between the
+    earliest birth year and today.
+  - **Animation:** the plane sweeps with gentle ease-in/out from the earliest birth to today in
+    14.5 s, holds at today for 2.8 s, and glides smoothly back to the start in 1.4 s (never
+    blanking the map or lines). Initial load waits for both the map and worldlines before fading in.
+    The view orbits slowly and ramps its speed smoothly after pausing for interaction or line hover.
+    With `prefers-reduced-motion` the animation starts paused at today with no idle frame loop,
+    while manual scrubbing still works.
+  - **Camera and controls:** deck.gl's `OrbitView` around the vertical axis with a narrow 20°
+    telephoto `fovy` (keeping vertical stays upright and avoiding wide-angle swelling as the plane
+    rises), looking down 34° from the horizon. Dragging orbits, Shift-drag or right-drag pans, and
+    scrolling zooms; it can't tilt below 8°. The zoom is the largest at which the volume's 8
+    corners fit between the header and bottom controls at every bearing.
   - **Coordinates:** Equal Earth x and y in km (on a sphere of 6,371 km), relative to the centre of
-    the box's floor, so precision holds at street level; altitude in the same km. The projection
-    is `project()` in `map.js`.
+    the floor, so precision holds at street level; altitude in the same km. The projection is
+    `project()` in `map.js`.
   - **The world on the plane** is `static/assets/world.json`, built by `scripts/build-world.py`
     from [Natural Earth](https://www.naturalearthdata.com/) 1:50m (public domain) via
-    `world-atlas` 2.0.2's `countries-50m.json`, rounded to 0.01° (about 1 MB, 340 KB compressed).
-    - `land`: land polygons. world-atlas stitches polygons across the antimeridian and
-      Antarctica around the South Pole, which a flat map can't fill, so the build cuts them at
-      ±180° (closing Antarctica along the pole). Their outlines are drawn as the coastlines.
-    - `borders`: edges shared by two countries, without Natural Earth's artificial edges (along
-      and across the antimeridian, and near the poles).
-    - The ocean is the projection's outline (the ±180° meridians, with the poles as lines).
-    - It's projected once. The plane layers' `modelMatrix` moves the world under the box and lifts
-      it to the plane's height, so its points aren't rebuilt every frame. The plane neither writes
-      nor tests depth: drawn after the past and before the future, it dims the one and never
-      hides the other or the hotspots.
+    `world-atlas` 2.0.2's `countries-50m.json` (with optional 1:50m lakes GeoJSON), rounded to
+    0.01° (about 1 MB, 340 KB compressed).
+    - `land`: land polygons, cut at ±180° (closing Antarctica along the pole), outlined as the
+      coastlines.
+    - `borders`: edges shared by two countries, without Natural Earth's artificial edges.
+    - The ocean outline, outer rim and 15° graticule are projected once on startup and positioned
+      via `modelMatrix` so world geometry isn't rebuilt per frame.
   - **History:** the first map was an OpenFreeMap ground map (MapLibre, Web Mercator) with the
-    plane's borders taken from its tiles. On 2026-12-01 the owner dropped the ground map, then
-    asked for filled countries with muted borders for readability and the Equal Earth
-    projection, which MapLibre can't do; deck.gl now draws everything on its own.
+    plane's borders taken from its tiles. On 2026-12-01 the owner dropped the ground map, switched
+    to Equal Earth in deck.gl, and refined the cartography, compositing, camera lens, curves and
+    motion choreography.
 - **Map stack:** [deck.gl](https://deck.gl/) 9 only (`Deck` with an `OrbitView`), vendored. No
   tiles or other map service.
 - **Styling:** colours come from tokens in `style.css` with light and dark sets: worldlines
-  `--line-1` … `--line-6`, the plane `--plane-ocean`, `--plane-land`, `--plane-border` and
-  `--plane-coast`, the background `--bg`.
+  `--line-1` … `--line-6`, the plane `--plane-ocean`, `--plane-land`, `--plane-border`,
+  `--plane-coast` and `--plane-graticule`, and the radial stage `--bg`, `--bg-glow` and `--bg-edge`.
 
 ### A worldline's own page (`/line/<id>`)
 
-- The same plane, animation and toggle as the front page (`line.html` loads `map.js`, which reads
-  the ID from the path), showing **only that worldline**. Other lines are hidden.
-- **Zoomed to that line:** the view fits just its places (with the usual 25% margin and
-  2.5 km minimum), and time runs from its birth to today.
+- The same plane, animation, scrubber and toggle as the front page (`line.html` loads `map.js`,
+  which reads the ID from the path), showing **only that worldline**. Other lines are hidden.
+- **Zoomed to that line:** the view fits just its places (with the 28% margin and ~420 km regional
+  minimum so surrounding coastlines and borders remain visible), and time runs from its birth to
+  today.
 - The header has the title and an **"All worldlines"** button back to the front page.
 - Lines can't be clicked here.
 - A worldline that isn't approved (rejected, deleted or a wrong ID) shows the empty default map
