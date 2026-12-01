@@ -39,6 +39,18 @@
 
   const birthStay = (birth) => ({ from: birth.date, to: birth.until, place: birth.place, birth: true });
 
+  // A public name can be removed without rejecting its worldline.
+  async function removeName(id, button) {
+    button.disabled = true;
+    try {
+      await api(`api/worldlines/${encodeURIComponent(id)}/remove-name`, { method: 'POST' });
+      await load();
+    } catch (failure) {
+      showError(failure.message);
+      button.disabled = false;
+    }
+  }
+
   function card(worldline) {
     const actions = el('div', { class: 'actions' });
     for (const [target, label] of [['approved', 'Approve'], ['rejected', 'Reject'], ['pending', 'Back to pending']]) {
@@ -47,13 +59,18 @@
       button.addEventListener('click', () => review(worldline.id, target, button));
       actions.append(button);
     }
+    if (worldline.name) {
+      const button = el('button', { type: 'button', class: 'button secondary', text: 'Remove name' });
+      button.addEventListener('click', () => removeName(worldline.id, button));
+      actions.append(button);
+    }
     return el('article', { class: 'item' },
       el('header', {},
         el('code', { text: worldline.id }),
         worldline.updated_at
           ? el('time', { datetime: worldline.updated_at, text: `Edited ${new Date(worldline.updated_at).toLocaleString()}` })
           : el('time', { datetime: worldline.created_at, text: new Date(worldline.created_at).toLocaleString() })),
-      el('p', {}, el('strong', { text: `Born ${worldline.birth.date}` })),
+      el('p', {}, el('strong', { text: worldline.name ? `${worldline.name} · born ${worldline.birth.date}` : `Born ${worldline.birth.date}` })),
       el('ol', { class: 'timeline' }, ...[birthStay(worldline.birth), ...worldline.chapters].map((stay) =>
         el('li', {}, el('span', { class: 'when', text: `${stay.from} – ${stay.to ?? 'now'}` }), ...place(stay.place),
           stay.birth ? el('span', { class: 'fine', text: ' · birthplace' }) : ''))),

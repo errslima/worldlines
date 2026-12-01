@@ -133,6 +133,7 @@ async def test_add_edit_and_line_page(site, browser):
     await page.get_by_role('button', name='Add my worldline').click()
     await expect(page.locator('#form-error')).to_contain_text('birth')
 
+    await page.get_by_label('Name to show').fill('Ana')
     await page.get_by_label('Birth date').fill('1988')
     await pick_place(page, page.get_by_label('Birth place'), 'Porto', 'Porto, Portugal')
     await page.get_by_label('Moved out').fill('2006')
@@ -220,6 +221,8 @@ async def test_add_edit_and_line_page(site, browser):
     await expect(page).to_have_url(site + 'line/' + public_id, timeout=15000)
     await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
     await expect(page.locator('#missing')).to_be_hidden()
+    await expect(page.locator('#line-name')).to_have_text('Ana')
+    await expect(page).to_have_title('Ana · The worldlines project')
     await page.get_by_role('link', name='All worldlines').click()
     await expect(page).to_have_url(site, timeout=15000)
 
@@ -238,6 +241,7 @@ async def test_add_edit_and_line_page(site, browser):
     await page.get_by_role('button', name='Open my worldline').click()
     await expect(page.locator('#form-lead')).to_contain_text('It is on the map now.')
     assert await page.get_by_label('Birth place').input_value() == PORTO['label']
+    assert await page.get_by_label('Name to show').input_value() == 'Ana'
     assert await page.get_by_label('Moved out').input_value() == '2006'
     chapters = page.locator('.chapter')
     await expect(chapters).to_have_count(2)

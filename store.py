@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS worldlines (
     chapters TEXT NOT NULL,
     created_at TEXT NOT NULL,
     reviewed_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    name TEXT
 );
 CREATE INDEX IF NOT EXISTS worldlines_status ON worldlines (status, created_at);
 """
@@ -35,12 +36,15 @@ class Store:
         columns = {row['name'] for row in self.db.execute('PRAGMA table_info(worldlines)')}
         if 'updated_at' not in columns:  # databases from before editing existed
             self.db.execute('ALTER TABLE worldlines ADD COLUMN updated_at TEXT')
+        if 'name' not in columns:  # databases from before public names existed
+            self.db.execute('ALTER TABLE worldlines ADD COLUMN name TEXT')
 
-    def add(self, worldline_id, claim_hash, birth, chapters):
+    def add(self, worldline_id, claim_hash, name, birth, chapters):
         """Insert an approved worldline (the owner can reject it later); raises sqlite3.IntegrityError if the id is taken."""
         self.db.execute(
-            "INSERT INTO worldlines (id, claim_hash, status, birth, chapters, created_at) VALUES (?, ?, 'approved', ?, ?, ?)",
-            (worldline_id, claim_hash, json.dumps(birth), json.dumps(chapters), utc_now()))
+            "INSERT INTO worldlines (id, claim_hash, status, name, birth, chapters, created_at) "
+            "VALUES (?, ?, 'approved', ?, ?, ?, ?)",
+            (worldline_id, claim_hash, name, json.dumps(birth), json.dumps(chapters), utc_now()))
 
     def list(self, status, limit=500):
         rows = self.db.execute(
@@ -66,17 +70,22 @@ class Store:
         row = self.db.execute('SELECT * FROM worldlines WHERE claim_hash = ?', (claim_hash,)).fetchone()
         return self._row(row) if row else None
 
-    def replace(self, worldline_id, birth, chapters):
+    def replace(self, worldline_id, name, birth, chapters):
         """Save an edit and return its status: approved, unless the owner had rejected it."""
         row = self.db.execute(
-            "UPDATE worldlines SET birth = ?, chapters = ?, updated_at = ?, "
+            "UPDATE worldlines SET name = ?, birth = ?, chapters = ?, updated_at = ?, "
             "status = CASE status WHEN 'rejected' THEN 'rejected' ELSE 'approved' END, "
             "reviewed_at = CASE status WHEN 'rejected' THEN reviewed_at END "
-            'WHERE id = ? RETURNING status', (json.dumps(birth), json.dumps(chapters), utc_now(), worldline_id)).fetchone()
+            'WHERE id = ? RETURNING status',
+            (name, json.dumps(birth), json.dumps(chapters), utc_now(), worldline_id)).fetchone()
         return row['status']
 
     def delete(self, worldline_id):
         self.db.execute('DELETE FROM worldlines WHERE id = ?', (worldline_id,))
+
+    def remove_name(self, worldline_id):
+        """The owner's moderation of a public name: the worldline stays, without its name."""
+        return self.db.execute('UPDATE worldlines SET name = NULL WHERE id = ?', (worldline_id,)).rowcount == 1
 
     def set_status(self, worldline_id, status):
         cursor = self.db.execute(
@@ -89,6 +98,7 @@ class Store:
         return {
             'id': row['id'],
             'status': row['status'],
+            'name': row['name'],
             'birth': json.loads(row['birth']),
             'chapters': json.loads(row['chapters']),
             'created_at': row['created_at'],

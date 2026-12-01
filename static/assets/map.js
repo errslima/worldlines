@@ -21,6 +21,14 @@
   const PULSE_MS = 2800;
   // How far the glow around the present reaches along each line, as a share of the timeline.
   const GRADIENT_REACH = .04;
+  // Names beside the present points grow with the zoom like everything else: NAME_PX at the fitted
+  // zoom (just too small to show), fading in between NAME_SHOWN px, at most NAME_MAX_PX. A hovered
+  // line's name shows at any zoom, at least NAME_HOVER_PX.
+  const NAME_PX = 5.5;
+  const NAME_SHOWN = [7, 9.5];
+  const NAME_MAX_PX = 15;
+  const NAME_HOVER_PX = 12;
+  const NAME_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
   // Keep enough surrounding region on screen to show nearby coastlines and borders even for one city.
   const MIN_SPAN_KM = 420;
   const HEIGHT_RATIO = .72;
@@ -57,7 +65,7 @@
     const style = getComputedStyle(document.documentElement);
     const v = (name) => rgb(style.getPropertyValue(name));
     return {
-      ocean: v('--plane-ocean'), land: v('--plane-land'), border: v('--plane-border'),
+      bg: v('--bg'), ocean: v('--plane-ocean'), land: v('--plane-land'), border: v('--plane-border'),
       coast: v('--plane-coast'), graticule: v('--plane-graticule'),
       lines: [1, 2, 3, 4, 5, 6].map((n) => v(`--line-${n}`)),
     };
@@ -244,7 +252,13 @@ layout(std140) uniform solidUniforms {
     const now = WorldlinePath.now();
     const t0 = Math.min(now - 1, ...paths.map((path) => path[0][0]));
     const lines = paths.map((path) => displayCurve(path, t0, now, centre));
-    return { centre, side, heightKm, lines, ids: shown.map((w) => w.id), colors: shown.map((w) => w.index), t0, now };
+    const names = shown.map((w) => w.name || '');
+    return {
+      centre, side, heightKm, lines, t0, now, names,
+      ids: shown.map((w) => w.id), colors: shown.map((w) => w.index),
+      // Every character the names use, so the font atlas is built once rather than per frame.
+      nameChars: [...new Set(names.join('') || ' ')].join(''),
+    };
   }
 
   let tokens = readTokens();
@@ -436,6 +450,33 @@ layout(std140) uniform solidUniforms {
       });
     });
 
+    // Names follow the zoom, measured in pixels: the fitted zoom draws km(1) as one pixel.
+    const namePx = Math.min(NAME_MAX_PX, km(NAME_PX) * 2 ** viewState.zoom);
+    const nameFade = smoothstep(Math.min(1, Math.max(0, (namePx - NAME_SHOWN[0]) / (NAME_SHOWN[1] - NAME_SHOWN[0]))));
+    const hovered = (d) => d.index === hoveredIndex;
+    const nameSize = (d) => (hovered(d) ? Math.max(namePx, NAME_HOVER_PX) : namePx);
+    // Clear of the glowing point, whose radius follows the zoom between its pixel limits.
+    const nameOffset = (d) => Math.min(20, Math.max(2, km(hovered(d) ? 4.4 : 3.6) * 2 ** viewState.zoom)) + nameSize(d) * .35;
+    const named = placeNames(present.filter((d) => scene.names[d.index] && (nameFade > 0 || hovered(d))));
+    const nameTriggers = `${theme}:${hoveredIndex}:${namePx}`;
+
+    // Names never overlap: the hovered line's name goes first, then the rest in order, each skipped
+    // if its box on screen (estimated from its characters) would cover one already placed.
+    function placeNames(candidates) {
+      if (candidates.length < 2) return candidates;
+      const viewport = view.makeViewport({ width: container.clientWidth, height: container.clientHeight, viewState });
+      const boxes = [];
+      return candidates.sort((a, b) => hovered(b) - hovered(a)).filter((d) => {
+        const [x, y] = viewport.project(d.marker);
+        const size = nameSize(d), left = x + nameOffset(d);
+        const width = [...scene.names[d.index]].reduce((sum, c) => sum + (c.codePointAt(0) > 0x2e80 ? 1 : .62), 0) * size;
+        const box = [left, y - size * .7, left + width, y + size * .7];
+        if (boxes.some((b) => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) return false;
+        boxes.push(box);
+        return true;
+      });
+    }
+
     return [
       // Past worldlines and birth beads sit softly beneath the plane (~50% quieter so visual focus
       // stays on the present and future), darkening away from it.
@@ -526,6 +567,21 @@ layout(std140) uniform solidUniforms {
         getRadius: (d) => km(focus(d.index) > 0 ? 4.4 : 3.6), radiusMinPixels: 2, radiusMaxPixels: 20,
         getFillColor: (d) => [...base(d.index), alphaScale(d.index, 255, 255, 130)],
         ...common,
+      }),
+
+      // Names beside the present points, outlined in the background colour.
+      new deck.TextLayer({
+        id: 'names', data: named, getPosition: (d) => d.marker, getText: (d) => scene.names[d.index],
+        sizeUnits: 'pixels', billboard: true, getSize: nameSize,
+        getPixelOffset: (d) => [nameOffset(d), 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
+        getColor: (d) => [...base(d.index), Math.round(255 * (hovered(d) ? 1 : nameFade * alphaScale(d.index, 1, 1, .35)))],
+        fontFamily: NAME_FONT, fontWeight: 600, characterSet: scene.nameChars,
+        fontSettings: { sdf: true, fontSize: 48, buffer: 8 }, outlineWidth: 5, outlineColor: [...tokens.bg, 225],
+        opacity, pickable: !single, parameters: NO_DEPTH,
+        updateTriggers: {
+          getSize: nameTriggers, getPixelOffset: nameTriggers,
+          getColor: `${nameTriggers}:${nameFade}`,
+        },
       }),
     ];
   }
@@ -697,6 +753,13 @@ layout(std140) uniform solidUniforms {
       world.borders = worldData.borders.map(pairs);
     }
     if (single && !lineData) document.getElementById('missing').hidden = false;
+    if (single && lineData?.name) {
+      const name = document.getElementById('line-name');
+      name.textContent = lineData.name;
+      name.style.setProperty('--name-color', `var(--line-${(lineData.index % 6) + 1})`);
+      name.hidden = false;
+      document.title = `${lineData.name} · The worldlines project`;
+    }
     const worldlines = single ? [lineData].filter(Boolean) : lineData || [];
     scene = buildScene(worldlines);
     container.dataset.worldlines = String(scene.lines.length);

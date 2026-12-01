@@ -208,6 +208,7 @@
   const submitButton = document.getElementById('submit');
   const addButton = document.getElementById('add-chapter');
   const chapterList = document.getElementById('chapters');
+  const nameInput = document.getElementById('name');
   const chapters = [];
 
   const birthDate = dateField('Birth date', { onChange: update });
@@ -269,6 +270,7 @@
 
   function entry() {
     return {
+      name: nameInput.value.trim() || null,
       birth: { date: birthDate.value(), place: birthPlace.value(), until: birthUntil.value() },
       chapters: filled().map((chapter) => ({ place: chapter.place.value(), from: chapter.from.value(), to: chapter.to.value() })),
     };
@@ -396,7 +398,8 @@
   // Editing (served at edit/): the claim code unlocks a worldline, which fills this same form.
   let claimCode = null;
 
-  function fill({ birth, chapters: stays }) {
+  function fill({ name, birth, chapters: stays }) {
+    nameInput.value = name || '';
     birthDate.set(birth.date);
     birthPlace.set(birth.place);
     birthUntil.set(birth.until ?? null);

@@ -125,9 +125,17 @@ def install_admin(app, store, get_ip, same_origin, base_path):
             raise web.HTTPNotFound(headers=HEADERS)
         return web.json_response({'ok': True, 'counts': store.counts()}, headers=HEADERS)
 
+    async def remove_name(request):
+        same_origin(request)
+        require(request)
+        if not store.remove_name(request.match_info['id']):
+            raise web.HTTPNotFound(headers=HEADERS)
+        return web.json_response({'ok': True}, headers=HEADERS)
+
     app.router.add_get('/admin', redirect)
     app.router.add_get('/admin/', page)
     app.router.add_post('/admin/api/login', login)
     app.router.add_post('/admin/api/logout', logout)
     app.router.add_get('/admin/api/worldlines', worldlines)
     app.router.add_post('/admin/api/worldlines/{id}', review)
+    app.router.add_post('/admin/api/worldlines/{id}/remove-name', remove_name)

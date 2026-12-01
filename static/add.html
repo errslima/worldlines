@@ -31,7 +31,16 @@
   <main class="add" id="add">
     <form id="worldline" class="add-form" novalidate>
       <h2 class="page-title" id="form-title" tabindex="-1">Add my worldline</h2>
-      <p class="lead" id="form-lead">Your worldline is the path you have taken through space and time. Tell us where you were born and where you have lived since. You stay anonymous.</p>
+      <p class="lead" id="form-lead">Your worldline is the path you have taken through space and time. Tell us where you were born and where you have lived since. You stay anonymous unless you add a name.</p>
+
+      <section class="step">
+        <h3>Your name on the map <span class="optional">(optional)</span></h3>
+        <p class="hint">Shown next to your worldline when people zoom in. A first name or nickname is fine. Leave it empty to stay anonymous.</p>
+        <div class="field name-field">
+          <label for="name">Name to show</label>
+          <input id="name" type="text" maxlength="40" autocomplete="nickname">
+        </div>
+      </section>
 
       <section class="step">
         <h3>Where and when were you born, and when did you move out?</h3>

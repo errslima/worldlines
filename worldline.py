@@ -1,4 +1,4 @@
-"""Validation of submitted worldlines: a birth stay plus a list of other stays.
+"""Validation of submitted worldlines: an optional public name, a birth stay and other stays.
 
 Dates are either a year ("1998") or an exact date ("1998-05-17"); an end of None means
 "until now". Places come from the place search and carry a label, coordinates and their
@@ -6,6 +6,7 @@ precision (address or city). Stays may overlap and arrive in any order; they are
 sorted by start, and static/assets/worldline.js turns them into the drawn path.
 """
 import re
+import unicodedata
 from datetime import date
 
 DATE = re.compile(r'^(\d{4})(?:-(\d{2})-(\d{2}))?$')
@@ -13,6 +14,10 @@ OSM_ID = re.compile(r'^[NWR]\d{1,20}$')
 PRECISIONS = ('address', 'city')
 EARLIEST_YEAR = 1880
 MAX_CHAPTERS = 100
+MAX_NAME = 40
+# Bidirectional overrides and isolates could reorder the text around a name on the page.
+BIDI_CONTROLS = dict.fromkeys(map(ord, '‪‫‬‭‮⁦⁧⁨⁩'))
+LINK = re.compile(r'://|www\.|\.(com|net|org|info|biz|xyz|io|co|me|app|site|online|top|ru|link|ly)\b', re.I)
 
 
 class Invalid(ValueError):
@@ -60,10 +65,26 @@ def clean_place(value, field):
     }
 
 
+def clean_name(value):
+    """The optional public name: trimmed, single-spaced, no control characters or links."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise Invalid('Name: unexpected value.')
+    text = ''.join(c for c in value.translate(BIDI_CONTROLS) if unicodedata.category(c) != 'Cc' or c.isspace())
+    text = ' '.join(text.split())
+    if len(text) > MAX_NAME:
+        raise Invalid(f'Name: use at most {MAX_NAME} characters.')
+    if LINK.search(text):
+        raise Invalid('Name: links are not allowed.')
+    return text or None
+
+
 def clean(data):
     """Return a normalised worldline or raise Invalid with a message for the visitor."""
     if not isinstance(data, dict) or not isinstance(data.get('birth'), dict):
         raise Invalid('Tell us when and where you were born.')
+    public_name = clean_name(data.get('name'))
     birth = data['birth']
     birth_first, _ = date_span(birth.get('date'), 'Birth date')
     place = clean_place(birth.get('place'), 'Birth place')
@@ -93,4 +114,4 @@ def clean(data):
             raise Invalid(f'{name}: starts before your birth date.')
         result.append({'place': place, 'from': chapter['from'], 'to': end, 'start': start_first})
     result.sort(key=lambda chapter: chapter.pop('start'))
-    return {'birth': clean_birth, 'chapters': result}
+    return {'name': public_name, 'birth': clean_birth, 'chapters': result}

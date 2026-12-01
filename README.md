@@ -18,6 +18,7 @@ when something changes.
 | A worldline's own page (`line/<id>`), opened by clicking its line, zoomed to it alone | Live |
 | Add page: birth stay, other stays, address search, live preview | Live |
 | Anonymous submission: public ID and secret claim code (copy, download) | Live |
+| Optional public name beside a worldline (zoom in or hover to see it) | Live |
 | Approved automatically; password-protected admin page to reject afterwards | Live |
 | Edit or delete a worldline with its claim code (`/edit/`) | Live |
 | Email the claim code to myself | Deferred |
@@ -71,9 +72,17 @@ when something changes.
     edge) inside a soft radial bloom (`IconLayer`) that breathes gently. There is no disc or ring
     on the plane. (A bright wake behind the crossing, a pulsing ripple ring and a shaded ball
     marker were dropped on 2026-12-01.)
+  - **Names:** a worldline's optional public name sits beside its glowing point (`TextLayer`, the
+    system font in the line's colour, outlined in `--bg`). It grows with the zoom like the lines:
+    5.5 px at the fitted zoom, so names are hidden there, fading in between 7 and 9.5 px and never
+    larger than 15 px. Hovering a line shows its name at any zoom (at least 12 px). Names never
+    overlap: the hovered line's goes first, then the rest, each skipped if its box on screen would
+    cover one already placed. (deck.gl's `CollisionFilterExtension` hides every label in an
+    `OrbitView`, so `map.js` places them itself.) The font atlas holds exactly the characters the
+    names use, so any script works.
   - **Hovering and clicking a line:** on the front page, hovering a line (within 8 px) highlights
     it, gently dims other lines, pauses auto-rotation and turns the pointer into a hand. Clicking
-    its past or future stretch or its marker (pointer down and up within 5 px and 500 ms, picked
+    its past or future stretch, its marker or its name (pointer down and up within 5 px and 500 ms, picked
     with `deck.pickObject`) opens that worldline's own page.
   - **Colours:** a line's colour (`--line-1` … `--line-6`) follows its place among approved
     worldlines, oldest first (the API's `index`), so it stays the same on the line's own page and
@@ -121,7 +130,9 @@ when something changes.
 - **Zoomed to that line:** the view fits just its places (with the 28% margin and ~420 km regional
   minimum so surrounding coastlines and borders remain visible), and time runs from its birth to
   today.
-- The header has the title and an **"All worldlines"** button back to the front page.
+- The header has the title, the line's **name** (if it has one) after a dot in the line's colour,
+  and an **"All worldlines"** button back to the front page. A named line's page title is
+  "<name> · The worldlines project".
 - Lines can't be clicked here.
 - A worldline that isn't approved (rejected, deleted or a wrong ID) shows the empty default map
   with "This worldline is not on the map."
@@ -132,23 +143,26 @@ when something changes.
 
 ### Add page (`/add/`)
 
-1. **Birth stay first:** birth date, birth place, and **moved out** (when they left the birth
+1. **Name (optional):** "Name to show", up to 40 characters, shown next to the worldline on the
+   map. The hint says a first name or nickname is fine and that leaving it empty keeps the
+   worldline anonymous.
+2. **Birth stay:** birth date, birth place, and **moved out** (when they left the birth
    place), or "Still living there".
-2. **Other places:** any number of stays, each with an address or city, **from**, and
+3. **Other places:** any number of stays, each with an address or city, **from**, and
    **until**, or "Until now". Zero other places is valid.
-3. **Dates:** every date is either just a **year** or an **exact date** ("Exact date" /
+4. **Dates:** every date is either just a **year** or an **exact date** ("Exact date" /
    "Year only" toggle per field). Years from 1880 up to today.
-4. **Any order, overlaps allowed:** stays may be entered in any order and may overlap, so people
+5. **Any order, overlaps allowed:** stays may be entered in any order and may overlap, so people
    can add holidays, studies abroad or second homes. The worldline works out where the line goes
    (see Path rules); the entry order never matters.
-5. **Place field:** a text box where the visitor starts typing an address or city and picks a
+6. **Place field:** a text box where the visitor starts typing an address or city and picks a
    suggested real-world place. Only a chosen suggestion counts. **Address-level precision is the
    goal; city level is accepted too.** Regions and countries are not.
-6. **Conveniences:** place 1 starts where the birth stay ended, and each added place starts
+7. **Conveniences:** place 1 starts where the birth stay ended, and each added place starts
    where the previous one ended, until the visitor edits it. A place row the visitor never
    touched is ignored. Errors name the field, and the marks clear as the visitor fixes them.
-7. **Preview:** a small cube next to the form draws the visitor's worldline live.
-8. **Bots:** a hidden honeypot field (`website`) must stay empty.
+8. **Preview:** a small cube next to the form draws the visitor's worldline live.
+9. **Bots:** a hidden honeypot field (`website`) must stay empty.
 
 ### Path rules (where the line goes)
 
@@ -169,7 +183,10 @@ and the map must use it too.
 
 ### Anonymity and claim codes
 
-- Submissions are anonymous: no name, email or account.
+- Submissions are anonymous by default: no email or account, and a public name only if the
+  visitor adds one. Names are trimmed and single-spaced, lose control and bidirectional override
+  characters, may use any script, and may not contain links (`://`, `www.` or a common domain
+  ending). They go live with the worldline; the owner can remove one afterwards.
 - The response gives a **public ID** (10 characters, Crockford base32, e.g. `2fqg6ahndk`) and a
   **secret claim code** (`wl-xxxx-xxxx-xxxx-xxxx-xxxx`, 100 random bits).
 - The code is shown once, with exactly two options for now: **Copy** and **Download as text
@@ -203,7 +220,8 @@ and the map must use it too.
   scrypt hash is stored, outside the repo. No password or hash is in the repo.
 - The admin page has Pending, Approved and Rejected tabs. Each card shows the birth date and
   every stay with dates and an OpenStreetMap link. Edited worldlines show "Edited <time>".
-  Actions: Approve, Reject, Back to pending.
+  Actions: Approve, Reject, Back to pending, and **Remove name** for a named worldline (it stays on
+  the map without its name; its owner could add a name again by editing).
 - Sessions last 8 hours (in memory, so a restart logs out). There are 5 failed logins per IP
   per 15 minutes.
 
@@ -237,12 +255,14 @@ and the map must use it too.
 ## Data
 
 SQLite table `worldlines` (`store.py`): `id`, `claim_hash`, `status`
-(`pending`/`approved`/`rejected`), `birth` (JSON), `chapters` (JSON), `created_at`,
-`reviewed_at`, `updated_at` (last edit; added on startup to older databases). Stays are stored as entered, with chapters sorted by start, and the path is
+(`pending`/`approved`/`rejected`), `name` (optional public name), `birth` (JSON), `chapters`
+(JSON), `created_at`, `reviewed_at`, `updated_at` (last edit). `updated_at` and `name` are added
+on startup to older databases. Stays are stored as entered, with chapters sorted by start, and the path is
 derived on the client.
 
 ```json
 {
+  "name": "Ana",
   "birth": {
     "date": "1988-04-12",
     "until": "2006",
@@ -263,22 +283,23 @@ derived on the client.
 | Method | Path | |
 | --- | --- | --- |
 | GET | `api/places?q=…&lang=en` | Up to 6 address/city suggestions `{label, lat, lon, precision, osm}` (min. 3 characters) |
-| POST | `api/worldlines` | Submit `{birth, chapters, website}`; returns `201 {id, claim_code, status: "approved"}`. Needs a same-origin `Origin` header. |
-| GET | `api/worldlines` | Approved worldlines `[{id, index, birth, chapters}]`, newest first. `index` is the line's place among approved worldlines, oldest first (its colour). |
-| GET | `api/worldlines/{id}` | One approved worldline `{id, index, birth, chapters}`; 404 otherwise |
-| POST | `api/claim` | `{code}` → that worldline `{id, status, birth, chapters, created_at, updated_at}`; 404 for a wrong code, 429 when locked out |
-| POST | `api/claim/save` | `{code, birth, chapters, website}` → replaces it; returns `{id, status}` (`approved`, or `rejected` if it was) |
+| POST | `api/worldlines` | Submit `{name, birth, chapters, website}` (`name` optional); returns `201 {id, claim_code, status: "approved"}`. Needs a same-origin `Origin` header. |
+| GET | `api/worldlines` | Approved worldlines `[{id, index, name, birth, chapters}]`, newest first. `index` is the line's place among approved worldlines, oldest first (its colour). |
+| GET | `api/worldlines/{id}` | One approved worldline `{id, index, name, birth, chapters}`; 404 otherwise |
+| POST | `api/claim` | `{code}` → that worldline `{id, status, name, birth, chapters, created_at, updated_at}`; 404 for a wrong code, 429 when locked out |
+| POST | `api/claim/save` | `{code, name, birth, chapters, website}` → replaces it; returns `{id, status}` (`approved`, or `rejected` if it was) |
 | POST | `api/claim/delete` | `{code}` → deletes it |
 | GET | `api/health` | Liveness |
 | POST | `admin/api/login`, `admin/api/logout` | Admin session cookie |
 | GET | `admin/api/worldlines?status=pending` | `{items, counts}` (admin) |
 | POST | `admin/api/worldlines/{id}` | `{status}`: approve, reject or reset (admin) |
+| POST | `admin/api/worldlines/{id}/remove-name` | Remove a worldline's public name (admin) |
 
 ## Code map
 
 - `server.py`: app factory (`create_app`), pages, place search, submissions, rate limits,
   security headers.
-- `worldline.py`: server-side validation (`clean`).
+- `worldline.py`: server-side validation (`clean`, `clean_name`).
 - `places.py`: [Photon](https://photon.komoot.io/) client (komoot's open-source geocoder over
   OpenStreetMap data). It filters to address/city results, builds labels and caches for 24 h.
   The public instance is fair use with no guarantee: self-host Photon or use a paid hosted

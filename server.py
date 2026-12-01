@@ -1,4 +1,4 @@
-"""The worldlines project: pages, place search, anonymous submissions and moderation."""
+"""The worldlines project: pages, place search, anonymous submissions (optionally named) and moderation."""
 import hashlib
 import ipaddress
 import json
@@ -162,7 +162,7 @@ def create_app(db_path=None, places=None):
         for _ in range(5):
             worldline_id = random_code(10)
             try:
-                store.add(worldline_id, claim_hash(code), worldline['birth'], worldline['chapters'])
+                store.add(worldline_id, claim_hash(code), worldline['name'], worldline['birth'], worldline['chapters'])
                 break
             except sqlite3.IntegrityError:
                 continue
@@ -174,7 +174,8 @@ def create_app(db_path=None, places=None):
 
     # index: the line's place among approved worldlines, oldest first, so it keeps its colour.
     def public(worldline, index):
-        return {'id': worldline['id'], 'index': index, 'birth': worldline['birth'], 'chapters': worldline['chapters']}
+        return {'id': worldline['id'], 'index': index, 'name': worldline['name'],
+                'birth': worldline['birth'], 'chapters': worldline['chapters']}
 
     async def approved(request):
         total = store.counts()['approved']
@@ -209,7 +210,8 @@ def create_app(db_path=None, places=None):
 
     async def claim_open(request):
         _, worldline = await claimed(request)
-        return web.json_response({key: worldline[key] for key in ('id', 'status', 'birth', 'chapters', 'created_at', 'updated_at')})
+        keys = ('id', 'status', 'name', 'birth', 'chapters', 'created_at', 'updated_at')
+        return web.json_response({key: worldline[key] for key in keys})
 
     async def claim_save(request):
         data, worldline = await claimed(request)
@@ -219,7 +221,7 @@ def create_app(db_path=None, places=None):
             edited = clean(data)
         except Invalid as error:
             return web.json_response({'error': str(error)}, status=400)
-        status = store.replace(worldline['id'], edited['birth'], edited['chapters'])
+        status = store.replace(worldline['id'], edited['name'], edited['birth'], edited['chapters'])
         return web.json_response({'id': worldline['id'], 'status': status})
 
     async def claim_delete(request):

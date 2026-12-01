@@ -132,6 +132,10 @@ async def test_birth_place_alone_is_a_worldline(client):
     (lambda w: w['birth'].pop('until'), 'Moved out'),
     (lambda w: w['birth'].update(until='1987'), 'before your birth'),
     (lambda w: w.update(chapters={}), 'Unexpected'),
+    (lambda w: w.update(name='x' * 41), 'at most 40'),
+    (lambda w: w.update(name='see www.example.org'), 'links'),
+    (lambda w: w.update(name='Ana https://spam.test'), 'links'),
+    (lambda w: w.update(name=['Ana']), 'Name'),
 ])
 async def test_rejects_invalid_worldlines(client, change, message):
     worldline = {'birth': dict(WORLDLINE['birth']), 'chapters': [
@@ -140,6 +144,35 @@ async def test_rejects_invalid_worldlines(client, change, message):
     response = await post(client, '/api/worldlines', worldline)
     assert response.status == 400
     assert message in (await response.json())['error']
+
+
+async def test_optional_public_name(client):
+    # Trimmed and single-spaced, without control or bidirectional override characters.
+    response = await post(client, '/api/worldlines', {**WORLDLINE, 'name': '  Ana\u202e  Lima\x07 '})
+    created = await response.json()
+    [public] = await (await client.get('/api/worldlines')).json()
+    assert public['name'] == 'Ana Lima'
+    assert (await (await client.get(f"/api/worldlines/{created['id']}")).json())['name'] == 'Ana Lima'
+    # Any script is welcome; an empty name is no name.
+    await post(client, '/api/worldlines', {**WORLDLINE, 'name': '李小龍'})
+    await post(client, '/api/worldlines', {**WORLDLINE, 'name': '   '})
+    assert [w['name'] for w in await (await client.get('/api/worldlines')).json()] == [None, '李小龍', 'Ana Lima']
+
+    # The owner can change it with the claim code.
+    opened = await (await post(client, '/api/claim', {'code': created['claim_code']})).json()
+    assert opened['name'] == 'Ana Lima'
+    await post(client, '/api/claim/save', {**WORLDLINE, 'name': 'Ana', 'code': created['claim_code']})
+    assert (await (await client.get(f"/api/worldlines/{created['id']}")).json())['name'] == 'Ana'
+
+    # The site owner can remove a name and keep the worldline on the map.
+    path = f"/admin/api/worldlines/{created['id']}/remove-name"
+    assert (await post(client, path, {})).status == 401
+    await login(client)
+    assert (await client.post(path, headers={'Origin': 'https://evil.test'})).status == 403
+    assert (await post(client, path, {})).status == 200
+    public = await (await client.get(f"/api/worldlines/{created['id']}")).json()
+    assert public['name'] is None and public['birth'] == WORLDLINE['birth']
+    assert (await post(client, '/admin/api/worldlines/0000000000/remove-name', {})).status == 404
 
 
 async def test_submit_requires_origin_and_empty_honeypot(client):
