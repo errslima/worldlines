@@ -22,6 +22,9 @@
   const PULSE_MS = 2800;
   // How far the glow around the present reaches along each line, as a share of the timeline.
   const GRADIENT_REACH = .05;
+  // Frosted glass over the past: how much of each past line shows over the map's fills (the rest
+  // only through them), tinted towards the glass and hazed. 0 = no glass, 1 = fully under the map.
+  const FROST = { dark: .55, light: .5 };
   // Names beside the present points grow with the zoom like everything else: NAME_PX at the fitted
   // zoom (just too small to show), fading in between NAME_SHOWN px, at most NAME_MAX_PX. A hovered
   // line's name shows at any zoom, at least NAME_HOVER_PX.
@@ -105,11 +108,12 @@
   const POINT_PX = [1.4, 3.6];
   const GLOW_MAX_PX = 84;
 
-  // Shading by shape: paths and circles are flat, like vector strokes (0), or glowing points (1). A
+  // Shading by shape: paths and circles are flat, like vector strokes (0), glowing points (1) or
+  // soft paths (2) that fade out across their width (a Gaussian on geometry.uv.x, -1 to 1). A
   // glowing point has a core lifted towards white by `lift`, fading into its colour, and a soft
-  // edge. With `glow`, flat strokes follow a Gaussian in altitude around the "now" plane: opaque
-  // (and lifted towards white by `lift`) at the present, darker and more transparent towards the
-  // past and the future.
+  // edge. With `glow`, flat and soft strokes follow a Gaussian in altitude around the "now" plane:
+  // opaque (and lifted towards white by `lift`) at the present, darker and more transparent
+  // towards the past and the future.
   const solidModule = {
     name: 'solid',
     fs: `
@@ -135,11 +139,12 @@ layout(std140) uniform solidUniforms {
     'fs:#decl': 'in float solid_z;',
     'fs:DECKGL_FILTER_COLOR': `
   if (picking.isActive < 0.5) {
-    if (solid.shape > 0.5) {
+    if (solid.shape > 0.5 && solid.shape < 1.5) {
       float r = length(geometry.uv);
       color.rgb = mix(mix(color.rgb, vec3(1.0), solid.lift), color.rgb, smoothstep(0.08, 0.5, r));
       color.a *= 1.0 - smoothstep(0.72, 1.0, r);
     } else {
+      if (solid.shape > 1.5) color.a *= exp(-3.0 * geometry.uv.x * geometry.uv.x);
       float d = (solid_z - solid.presentZ) / solid.reach;
       float near = exp(-2.3 * d * d);
       vec3 graded = mix(color.rgb * solid.farRgb, mix(color.rgb, vec3(1.0), solid.lift), near);
@@ -149,7 +154,7 @@ layout(std140) uniform solidUniforms {
   }
 `,
   };
-  const SHAPES = { flat: 0, point: 1 };
+  const SHAPES = { flat: 0, point: 1, soft: 2 };
   class SolidShading extends deck.LayerExtension {
     getShaders() {
       return { modules: [solidModule], inject: SOLID_INJECT };
@@ -450,6 +455,11 @@ layout(std140) uniform solidUniforms {
     const modelMatrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -scene.centre[0], -scene.centre[1], planeZ, 1];
     const planeStatic = { opacity, pickable: false, modelMatrix, updateTriggers: { getColor: theme, getFillColor: theme } };
 
+    // The glass tints the past towards a light haze in dark mode and the pale sea in light mode.
+    const frost = FROST[dark ? 'dark' : 'light'];
+    const glass = dark ? tokens.coast : tokens.ocean;
+    const frosted = (index, amount) => base(index).map((c, k) => Math.round(c + (glass[k] - c) * amount));
+
     const past = [], present = [], unborn = [], futures = [], labels = [];
 
     lines.forEach((line, index) => {
@@ -512,6 +522,22 @@ layout(std140) uniform solidUniforms {
     }
 
     return [
+      // Past worldlines and birth dots are bright beneath the plane, so each line seems to grow as the
+      // plane rises; they darken away from the present. Drawn whole here, beneath the map's fills.
+      new deck.ScatterplotLayer({
+        id: 'birth-dots', data: past, getPosition: (d) => d.birth,
+        radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'flat',
+        getRadius: (d) => km(focus(d.index) > 0 ? 3.4 : 2.6), radiusMinPixels: 1.2, radiusMaxPixels: 18,
+        getFillColor: (d) => [...base(d.index), alphaScale(d.index, 235, 255, 50)],
+        ...common,
+      }),
+      new deck.PathLayer({
+        id: 'past', data: past, getPath: (d) => d.past,
+        getColor: (d) => [...base(d.index), alphaScale(d.index, 245, 255, 55)],
+        getWidth: (d) => km(focus(d.index) > 0 ? .3 : .23),
+        ...strokes, ...common,
+      }),
+
       // The "now" plane: land writes depth first, and ocean uses depthBias so it never paints
       // over land (preventing double-alpha occlusion over continents while filling lake holes).
       new deck.SolidPolygonLayer({
@@ -532,21 +558,26 @@ layout(std140) uniform solidUniforms {
         ...planeStatic,
         parameters: NO_DEPTH,
       })] : []),
-      // Past worldlines and birth dots are bright beneath the plane, so each line seems to grow as the
-      // plane rises; they darken away from the present. They are drawn after the map's fills, which
-      // would hide most of them, but under its graticule, borders and coastlines.
+      // Over the fills, the past again, as if seen through frosted glass: weaker by FROST (so the
+      // map visibly covers it), tinted towards the glass and with a soft haze, keeping its shape.
+      new deck.PathLayer({
+        id: 'past-haze', data: past, getPath: (d) => d.past,
+        getColor: (d) => [...frosted(d.index, .5), alphaScale(d.index, 70, 90, 15) * frost],
+        getWidth: (d) => km(focus(d.index) > 0 ? 1.6 : 1.3),
+        ...strokes, widthMaxPixels: 14, solidShape: 'soft', ...common, pickable: false,
+      }),
       new deck.ScatterplotLayer({
-        id: 'birth-dots', data: past, getPosition: (d) => d.birth,
+        id: 'birth-dots-frosted', data: past, getPosition: (d) => d.birth,
         radiusUnits: 'common', billboard: true, ...gradient, solidShape: 'flat',
         getRadius: (d) => km(focus(d.index) > 0 ? 3.4 : 2.6), radiusMinPixels: 1.2, radiusMaxPixels: 18,
-        getFillColor: (d) => [...base(d.index), alphaScale(d.index, 235, 255, 50)],
-        ...common,
+        getFillColor: (d) => [...frosted(d.index, frost * .6), alphaScale(d.index, 235, 255, 50) * (1 - frost)],
+        ...common, pickable: false,
       }),
       new deck.PathLayer({
-        id: 'past', data: past, getPath: (d) => d.past,
-        getColor: (d) => [...base(d.index), alphaScale(d.index, 245, 255, 55)],
+        id: 'past-frosted', data: past, getPath: (d) => d.past,
+        getColor: (d) => [...frosted(d.index, frost * .6), alphaScale(d.index, 245, 255, 55) * (1 - frost)],
         getWidth: (d) => km(focus(d.index) > 0 ? .3 : .23),
-        ...strokes, ...common,
+        ...strokes, ...common, pickable: false,
       }),
 
       new deck.PathLayer({
