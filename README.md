@@ -84,8 +84,11 @@ when something changes.
     the plane (reaching about 5% of the timeline either way), each line and its birth bead are
     full colour and opaque at the present (lifted towards white in dark mode) and turn darker and
     more transparent towards the past and the future, so the present stands out. The marker is a
-    glowing point (a core fading into the line's colour, near-white in dark mode, with a soft
-    edge) inside a soft radial bloom (`IconLayer`) that breathes gently. There is no disc or ring
+    pinpoint (white-hot in dark mode, the line's colour in light mode), at
+    most 3.6 px in radius so it stays just wider than the line, inside a star-like bloom
+    (`IconLayer`) that breathes gently: a bright narrow centre, a softer glow and a faint 1/r²
+    tail, at most 84 px across, so zooming in no longer blows the present up into large discs
+    (until 2026-12-01 the point grew to 20 px in radius and the bloom to 200 px). There is no disc or ring
     on the plane. (A bright wake behind the crossing, a pulsing ripple ring and a shaded ball
     marker were dropped on 2026-12-01.)
   - **Names:** a worldline's optional public name sits beside its glowing point (`TextLayer`, the

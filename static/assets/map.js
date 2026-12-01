@@ -80,9 +80,10 @@
     };
   }
 
-  // Detached radial Gaussian sprite for smooth optical bloom where each worldline meets the plane.
+  // Star-like bloom sprite where each worldline meets the plane: a bright narrow centre, a softer
+  // glow around it and a faint 1/r² tail scattering outwards, fading out before the edge.
   const glowAtlas = (() => {
-    const size = 64, half = size / 2;
+    const size = 128, half = size / 2;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
@@ -90,7 +91,8 @@
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const r = Math.hypot(x + .5 - half, y + .5 - half) / half;
-        const alpha = r >= 1 ? 0 : Math.exp(-5.2 * r * r) * (1 - r * r);
+        const core = Math.exp(-r * r / .008), glow = Math.exp(-r * r / .06), tail = 1 / (1 + (r / .25) ** 2);
+        const alpha = r >= 1 ? 0 : (.45 * core + .35 * glow + .2 * tail) * (1 - r * r) ** 2;
         const i = (y * size + x) * 4;
         img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
         img.data[i + 3] = Math.round(alpha * 255);
@@ -99,7 +101,10 @@
     ctx.putImageData(img, 0, 0);
     return canvas;
   })();
-  const GLOW_MAPPING = { glow: { x: 0, y: 0, width: 64, height: 64, mask: true } };
+  const GLOW_MAPPING = { glow: { x: 0, y: 0, width: 128, height: 128, mask: true } };
+  // The present point stays a pinpoint at any zoom, and its bloom never grows past GLOW_MAX_PX.
+  const POINT_PX = [1.4, 3.6];
+  const GLOW_MAX_PX = 84;
 
   // Solid shading by shape: paths become lit tubes (0), circles lit beads (1) or glowing points (2).
   // Tubes and beads are lit from the upper left of the screen. A path's across-width coordinate
@@ -512,10 +517,8 @@ layout(std140) uniform solidUniforms {
     const nameFade = smoothstep(Math.min(1, Math.max(0, (namePx - NAME_SHOWN[0]) / (NAME_SHOWN[1] - NAME_SHOWN[0]))));
     const hovered = (d) => d.index === hoveredIndex;
     const nameSize = (d) => (hovered(d) ? Math.max(namePx, NAME_HOVER_PX) : namePx);
-    // Clear of the glowing point (when active), whose radius follows the zoom between its pixel limits.
-    const nameOffset = (d) => (d.active
-      ? Math.min(20, Math.max(2, km(hovered(d) ? 4.4 : 3.6) * 2 ** viewState.zoom)) + nameSize(d) * .35
-      : 4 + nameSize(d) * .25);
+    // Clear of the glowing point's bright centre (when active).
+    const nameOffset = (d) => (d.active ? 7 + nameSize(d) * .35 : 4 + nameSize(d) * .25);
     const named = placeNames(labels.filter((d) => scene.names[d.index] && (nameFade > 0 || hovered(d))));
     const nameTriggers = `${theme}:${hoveredIndex}:${namePx}`;
 
@@ -610,20 +613,20 @@ layout(std140) uniform solidUniforms {
         ...tubes, ...common,
       }),
 
-      // A glowing point in a soft Gaussian bloom where each line meets the plane.
+      // A pinpoint in a star-like bloom where each line meets the plane.
       new deck.IconLayer({
         id: 'glow', data: present,
         iconAtlas: glowAtlas, iconMapping: GLOW_MAPPING, getIcon: () => 'glow',
         getPosition: (d) => d.marker, sizeUnits: 'common', billboard: true, alphaCutoff: .001,
-        getSize: (d) => km((focus(d.index) > 0 ? 34 : 26) + 4 * d.pulse), sizeMinPixels: 12, sizeMaxPixels: 200,
+        getSize: (d) => km((focus(d.index) > 0 ? 40 : 32) + 4 * d.pulse), sizeMinPixels: 14, sizeMaxPixels: GLOW_MAX_PX,
         getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 238 : 169, dark ? 255 : 219, 50)],
         opacity, pickable: false, parameters: NO_DEPTH,
         updateTriggers: { getColor: `${theme}:${hoveredIndex}`, getSize: `${hoveredIndex}:${time}:${kmPerPx}` },
       }),
       new deck.ScatterplotLayer({
         id: 'markers', data: present, getPosition: (d) => d.marker,
-        radiusUnits: 'common', billboard: true, extensions: [solid], solidShape: 'point', solidLift: dark ? .9 : .15,
-        getRadius: (d) => km(focus(d.index) > 0 ? 4.4 : 3.6), radiusMinPixels: 2, radiusMaxPixels: 20,
+        radiusUnits: 'common', billboard: true, extensions: [solid], solidShape: 'point', solidLift: dark ? 1 : .15,
+        getRadius: (d) => km(focus(d.index) > 0 ? 2.2 : 1.8), radiusMinPixels: POINT_PX[0], radiusMaxPixels: POINT_PX[1],
         getFillColor: (d) => [...base(d.index), alphaScale(d.index, 255, 255, 130)],
         ...common,
       }),

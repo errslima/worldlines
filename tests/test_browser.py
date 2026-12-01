@@ -109,8 +109,9 @@ async def line_pixel(page):
       // On the light page the present marker's core is the line's opaque colour.
       const colors = [1, 2, 3, 4, 5, 6].map((n) => rgb(style.getPropertyValue(`--line-${n}`)));
       const top = document.getElementById('map').getBoundingClientRect().top + 60;  // below the year
-      for (let y = Math.ceil(top) + 5; y < image.height; y += 2) {
-        for (let x = 0; x < image.width; x += 2) {
+      // Every pixel: the marker is a pinpoint only a few pixels across.
+      for (let y = Math.ceil(top) + 5; y < image.height; y++) {
+        for (let x = 0; x < image.width; x++) {
           const i = (y * image.width + x) * 4;
           if (colors.some((c) => c.every((v, k) => Math.abs(v - data[i + k]) < 6))) return [x, y];
         }
