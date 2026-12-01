@@ -27,6 +27,11 @@
           <svg class="icon-pause" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M2.5 2h2.2v8H2.5zm4.8 0h2.2v8H7.3z"/></svg>
           <svg class="icon-play" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M3 2l7 4-7 4z"/></svg>
         </button>
+        <div class="speeds" role="group" aria-label="Animation speed">
+          <button type="button" data-speed="1" aria-pressed="true" aria-label="Play at normal speed">1×</button>
+          <button type="button" data-speed="2" aria-pressed="false" aria-label="Play at 2× speed">2×</button>
+          <button type="button" data-speed="3" aria-pressed="false" aria-label="Play at 3× speed">3×</button>
+        </div>
         <span class="bound" id="year-start" aria-hidden="true"></span>
         <input type="range" class="scrub" id="scrub" min="0" max="1000" step="1" value="1000" aria-label="Present year">
         <span class="bound" id="year-end" aria-hidden="true"></span>

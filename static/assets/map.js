@@ -678,10 +678,12 @@ layout(std140) uniform solidUniforms {
     requestRender();
   });
 
-  // Timeline play/pause and manual year scrubbing.
+  // Timeline play/pause, playback speed (1×, 2× or 3× for the whole cycle) and manual year scrubbing.
   let paused = reduceMotion.matches;
   let elapsed = 0;
   let manualS = reduceMotion.matches ? 1 : null;
+  let speed = 1;
+  const speedButtons = [...document.querySelectorAll('.speeds [data-speed]')];
 
   function syncPlayButton() {
     if (!playButton) return;
@@ -702,16 +704,31 @@ layout(std140) uniform solidUniforms {
     scrubInput.setAttribute('aria-valuetext', yearText);
   }
 
-  playButton?.addEventListener('click', () => {
-    paused = !paused;
-    if (!paused && manualS !== null) {
+  function play() {
+    paused = false;
+    if (manualS !== null) {
       // Resume sweeping cleanly from the scrubbed moment (or restart if already at today).
       elapsed = manualS >= .995 ? 0 : invertSweep(manualS) * scene.sweepMs;
       manualS = null;
     }
+  }
+
+  playButton?.addEventListener('click', () => {
+    if (paused) play(); else paused = true;
     syncPlayButton();
     requestRender();
   });
+
+  // Choosing a speed also plays, so "2×" always means "play at twice the speed".
+  for (const button of speedButtons) {
+    button.addEventListener('click', () => {
+      speed = Number(button.dataset.speed);
+      for (const other of speedButtons) other.setAttribute('aria-pressed', String(other === button));
+      if (paused) play();
+      syncPlayButton();
+      requestRender();
+    });
+  }
 
   scrubInput?.addEventListener('input', () => {
     paused = true;
@@ -753,7 +770,7 @@ layout(std140) uniform solidUniforms {
     const introOpacity = 1 - Math.pow(1 - intro, 3);
 
     const animating = !paused && scene.lines.length > 0;
-    if (animating) elapsed = (elapsed + dt) % scene.cycleMs;
+    if (animating) elapsed = (elapsed + dt * speed) % scene.cycleMs;
     const s = scene.lines.length === 0 ? 1 : (manualS !== null ? manualS : progressAt(elapsed));
 
     if (aligningNorth) {

@@ -229,6 +229,16 @@ body.home .bar h1, body.home .bar-links { pointer-events: auto; }
 .play-button .icon-play { display: none; }
 .play-button[data-paused=true] .icon-pause { display: none; }
 .play-button[data-paused=true] .icon-play { display: block; }
+/* Playback speed beside the play button: the chosen speed is filled in. */
+.speeds { display: inline-flex; gap: .1rem; padding: .1rem; border-radius: 999px; background: var(--hover); }
+.speeds button {
+  min-width: 1.6rem; height: 1.3rem; padding: 0 .3rem; border: 0; border-radius: 999px; cursor: pointer;
+  background: none; color: var(--muted); font: inherit; font-size: .7rem; font-weight: 650; font-variant-numeric: tabular-nums;
+  transition: background .15s ease, color .15s ease;
+}
+.speeds button:hover { color: var(--ink); }
+.speeds button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+.speeds button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .bound {
   font-size: .74rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); user-select: none;
 }
@@ -250,6 +260,8 @@ body.home .bar h1, body.home .bar-links { pointer-events: auto; }
   margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer;
 }
 .scrub:dir(rtl) { --slider-direction: to left; }
+/* Leaves room for the speed buttons on the narrowest phones (320 px). */
+@media (max-width: 22rem) { .scrub { inline-size: 4rem; } }
 @supports not (opacity: progress(1, 0, 100)) {
   .scrub {
     --slider-progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);

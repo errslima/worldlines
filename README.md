@@ -40,8 +40,8 @@ when something changes.
     with its line colour dot; anonymous worldlines show `<id> (anonymous)`). An empty selection
     shows all approved worldlines; selecting groups and/or lines reframes the spatial floor and
     time span to the selection and syncs `?group=…&lines=…` in the URL.
-- Apart from the header, only the map, the year with its compact timeline scrubber and play/pause
-  control, and the **"Keep the map still"** toggle: no other text (the compact attribution aside)
+- Apart from the header, only the map, the year with its compact timeline scrubber, play/pause
+  and speed controls, and the **"Keep the map still"** toggle: no other text (the compact attribution aside)
   and no link back to the 1f517 projects index.
 - **The map** (`static/assets/map.js`) shows all **approved** worldlines in space and time over a
   softly lit radial background. It **automatically centres on the places where worldlines exist**,
@@ -104,8 +104,10 @@ when something changes.
     worldlines, oldest first (the API's `index`), so it stays the same on the line's own page and
     when others are added.
   - **Year label and scrubber:** the year of the present, large, top left of the stage, paired
-    (when worldlines exist) with a compact play/pause button and range scrubber between the
-    earliest birth year and today.
+    (when worldlines exist) with a compact play/pause button, **1× / 2× / 3× speed buttons** and
+    range scrubber between the earliest birth year and today. A speed button plays the whole cycle
+    (sweep, hold and glide back) at that speed, starting playback if paused; the chosen speed is
+    filled in, stays through pauses and is not remembered between visits.
   - **Animation:** the plane sweeps with gentle ease-in/out from the start to the end at **at most
     2 years per second** (taking at least 14.5 s), holds at the end for 2.8 s, and glides smoothly
     back to the start in 1.4 s (never

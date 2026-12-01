@@ -386,3 +386,43 @@ async def test_filter_groups_and_anonymous_lines(site, browser):
     await expect(page.locator('#filter-pill')).to_be_hidden()
     assert 'group=' not in page.url and 'lines=' not in page.url
     assert errors == []
+
+
+async def test_speed_buttons_play_at_chosen_speed(site, browser):
+    # Reduced motion: starts paused at today, so choosing a speed visibly starts playback.
+    context = await browser.new_context(reduced_motion='reduce')
+    page = await context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    await page.goto(site)
+    await page.evaluate('''async (porto) => {
+      await fetch('api/worldlines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ birth: { date: '1990', place: porto, until: null }, chapters: [], website: '' }),
+      });
+    }''', PORTO)
+    await page.goto(site)
+    await expect(page.locator('#map')).to_have_attribute('data-worldlines', '1')
+    speeds = page.get_by_role('group', name='Animation speed')
+    normal, double, triple = (speeds.get_by_role('button', name=n) for n in (
+        'Play at normal speed', 'Play at 2× speed', 'Play at 3× speed'))
+    await expect(normal).to_have_attribute('aria-pressed', 'true')
+    await expect(page.locator('#play-pause')).to_have_attribute('aria-label', 'Play animation')
+
+    await triple.click()
+    await expect(triple).to_have_attribute('aria-pressed', 'true')
+    await expect(normal).to_have_attribute('aria-pressed', 'false')
+    await expect(page.locator('#play-pause')).to_have_attribute('aria-label', 'Pause animation')
+    # Playing from today restarts the sweep at the earliest birth.
+    await expect(page.locator('#scrub')).not_to_have_value('1000')
+
+    # Pausing keeps the chosen speed; 1× goes back to normal speed and plays again.
+    await page.locator('#play-pause').click()
+    await expect(page.locator('#play-pause')).to_have_attribute('aria-label', 'Play animation')
+    await expect(triple).to_have_attribute('aria-pressed', 'true')
+    await normal.click()
+    await expect(normal).to_have_attribute('aria-pressed', 'true')
+    await expect(double).to_have_attribute('aria-pressed', 'false')
+    await expect(page.locator('#play-pause')).to_have_attribute('aria-label', 'Pause animation')
+    assert errors == []
