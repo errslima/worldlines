@@ -106,6 +106,10 @@
   const GLOW_MAX_PX = 84;
   // A worldline's own page draws its line and glowing present point twice as thick.
   const THICK = single ? 2 : 1;
+  // Prototype (?floor=1): the world map on the floor too, at the earliest birth under the lines, with
+  // no ocean fill, drawn opaque. The plane's ocean is more see-through so the floor shows below it.
+  // The floor slides down with the lines when the map is kept still.
+  const FLOOR = new URLSearchParams(location.search).has('floor');
 
   // Shading by shape: paths and circles are flat, like vector strokes (0), or glowing points (1). A
   // glowing point has a core lifted towards white by `lift`, fading into its colour, and a soft
@@ -595,7 +599,22 @@ layout(std140) uniform solidUniforms {
     }
 
     const landAlpha = dark ? 192 : 182;
+    const floorStatic = { ...planeStatic, modelMatrix: [...modelMatrix.slice(0, 14), lift * heightKm, 1], parameters: NO_DEPTH };
     const fills = [
+      ...(FLOOR ? [
+        new deck.SolidPolygonLayer({
+          id: 'floor-land', data: world.land, getPolygon: (d) => d,
+          getFillColor: [...tokens.land, 255], ...floorStatic,
+        }),
+        new deck.PathLayer({
+          id: 'floor-borders', data: world.borders, getPath: (d) => d,
+          getColor: [...tokens.border, 255], getWidth: km(.105), ...ink, ...floorStatic,
+        }),
+        new deck.PathLayer({
+          id: 'floor-coasts', data: world.coasts, getPath: (d) => d,
+          getColor: [...tokens.coast, 255], getWidth: km(.3), ...ink, ...floorStatic,
+        }),
+      ] : []),
       // The "now" plane: land writes depth first, and ocean uses depthBias so it never paints
       // over land (preventing double-alpha occlusion over continents while filling lake holes).
       new deck.SolidPolygonLayer({
@@ -606,7 +625,7 @@ layout(std140) uniform solidUniforms {
       }),
       new deck.SolidPolygonLayer({
         id: 'ocean', data: world.ocean, getPolygon: (d) => d,
-        getFillColor: [...tokens.ocean, dark ? 160 : 148],
+        getFillColor: [...tokens.ocean, FLOOR ? 70 : dark ? 160 : 148],
         ...planeStatic,
         parameters: { depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2 },
       }),

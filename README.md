@@ -58,6 +58,13 @@ when something changes.
     coastlines and the world's outer edge (`--plane-coast`), and no labels. Land writes depth first and
     ocean uses polygon depth bias so the two fills never stack alpha: the past shows softly dimmed
     below the plane, while the future rises clearly above it.
+  - **Floor prototype (`?floor=1`, opt-in, being evaluated since 2026-12-02):** the same world
+    (Natural Earth land, borders and coastlines, no ocean fill, drawn opaque) on the floor too, at
+    the earliest birth under the lines; it slides down with them when the map is kept still. The
+    plane's fills cover it, so with the switch the plane's ocean is more see-through (alpha 70
+    instead of 160 dark, 148 light) and the floor's coastlines are bolder. Without the switch the
+    map is unchanged. (The original floor was an OpenFreeMap tile map, dropped on 2026-12-01; this
+    one is vector, like the plane.)
   - **Time** runs upward as altitude, from the earliest birth to today. The spatial floor frames a
     square around all places with a 28% margin and a ~420 km regional minimum (so single-city
     worldlines still show nearby coastlines and borders), with altitude scaled to 72% of that span.
