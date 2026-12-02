@@ -20,11 +20,8 @@
   const INTRO_MS = 450;
   const IDLE_MS = 6500;
   const PULSE_MS = 2800;
-  // How far the glow around the present reaches along each line, as a share of the timeline.
+  // How far the glow behind the present reaches back along each line, as a share of the timeline.
   const GRADIENT_REACH = .05;
-  // Prototype (?trail=1): the glow only reaches back along the past, a trail behind the present
-  // point, and the future stays faint right from the plane.
-  const TRAIL = new URLSearchParams(location.search).has('trail');
   // Names beside the present points grow with the zoom like everything else: NAME_PX at the fitted
   // zoom (just too small to show), fading in between NAME_SHOWN px, at most NAME_MAX_PX. A hovered
   // line's name shows at any zoom, at least NAME_HOVER_PX.
@@ -110,9 +107,10 @@
 
   // Shading by shape: paths and circles are flat, like vector strokes (0), or glowing points (1). A
   // glowing point has a core lifted towards white by `lift`, fading into its colour, and a soft
-  // edge. With `glow`, flat strokes follow a Gaussian in altitude around the "now" plane: opaque
-  // (and lifted towards white by `lift`) at the present, darker and more transparent towards the
-  // past and the future. With `trail`, only the past glows, as a trail behind the present. With a band (bandLow to bandHigh, in km of altitude, with soft edges of
+  // edge. With `glow`, flat strokes below the "now" plane follow half a Gaussian in altitude, a trail
+  // behind the present: opaque (and lifted towards white by `lift`) at the present, darker and more
+  // transparent towards the past. The future above the plane gets no glow and stays faint, darker
+  // like the far past. With a band (bandLow to bandHigh, in km of altitude, with soft edges of
   // bandSoft), flat strokes only show inside it, for the depth bands of the frosted-glass prototype.
   const solidModule = {
     name: 'solid',
@@ -123,7 +121,6 @@ layout(std140) uniform solidUniforms {
   float reach;
   float glow;
   float lift;
-  float trail;
   float farRgb;
   float farAlpha;
   float nearAlpha;
@@ -133,7 +130,7 @@ layout(std140) uniform solidUniforms {
 } solid;
 `,
     uniformTypes: {
-      shape: 'f32', presentZ: 'f32', reach: 'f32', glow: 'f32', lift: 'f32', trail: 'f32',
+      shape: 'f32', presentZ: 'f32', reach: 'f32', glow: 'f32', lift: 'f32',
       farRgb: 'f32', farAlpha: 'f32', nearAlpha: 'f32',
       bandLow: 'f32', bandHigh: 'f32', bandSoft: 'f32',
     },
@@ -152,8 +149,8 @@ layout(std140) uniform solidUniforms {
       color.a *= smoothstep(solid.bandLow - solid.bandSoft, solid.bandLow + solid.bandSoft, solid_z)
         * (1.0 - smoothstep(solid.bandHigh - solid.bandSoft, solid.bandHigh + solid.bandSoft, solid_z));
       float d = (solid_z - solid.presentZ) / solid.reach;
-      // A trail stops at the plane (just above it, so the ends of past lines keep their glow).
-      float near = exp(-2.3 * d * d) * (1.0 - solid.trail * smoothstep(0.0, 0.02, d));
+      // The trail stops at the plane (just above it, so the ends of past lines keep their glow).
+      float near = exp(-2.3 * d * d) * (1.0 - smoothstep(0.0, 0.02, d));
       vec3 graded = mix(color.rgb * solid.farRgb, mix(color.rgb, vec3(1.0), solid.lift), near);
       color.rgb = mix(color.rgb, graded, solid.glow);
       color.a = min(1.0, color.a * mix(1.0, mix(solid.farAlpha, solid.nearAlpha, near), solid.glow));
@@ -169,12 +166,12 @@ layout(std140) uniform solidUniforms {
 
     draw() {
       const {
-        solidShape, solidPresentZ, solidReach, solidGlow, solidLift, solidTrail,
+        solidShape, solidPresentZ, solidReach, solidGlow, solidLift,
         solidFarRgb, solidFarAlpha, solidNearAlpha, solidBandLow, solidBandHigh, solidBandSoft,
       } = this.props;
       this.setShaderModuleProps({
         solid: {
-          shape: SHAPES[solidShape], presentZ: solidPresentZ, reach: solidReach, glow: solidGlow, lift: solidLift, trail: solidTrail,
+          shape: SHAPES[solidShape], presentZ: solidPresentZ, reach: solidReach, glow: solidGlow, lift: solidLift,
           farRgb: solidFarRgb, farAlpha: solidFarAlpha, nearAlpha: solidNearAlpha,
           bandLow: solidBandLow, bandHigh: solidBandHigh, bandSoft: solidBandSoft,
         },
@@ -183,7 +180,7 @@ layout(std140) uniform solidUniforms {
   }
   SolidShading.extensionName = 'SolidShading';
   SolidShading.defaultProps = {
-    solidShape: 'flat', solidPresentZ: 0, solidReach: 1, solidGlow: 0, solidLift: 0, solidTrail: 0,
+    solidShape: 'flat', solidPresentZ: 0, solidReach: 1, solidGlow: 0, solidLift: 0,
     solidFarRgb: .82, solidFarAlpha: .92, solidNearAlpha: 4.5,
     solidBandLow: -1e9, solidBandHigh: 1e9, solidBandSoft: 1,
   };
@@ -478,7 +475,7 @@ layout(std140) uniform solidUniforms {
     // Worldlines are flat strokes facing the camera; the map's lines lie flat on the plane like ink.
     const gradient = {
       extensions: [solid], solidPresentZ: planeZ, solidReach: GRADIENT_REACH * heightKm, solidGlow: 1,
-      solidLift: dark ? .75 : .04, solidTrail: TRAIL ? 1 : 0,
+      solidLift: dark ? .75 : .04,
       solidFarRgb: dark ? .82 : .65,
       solidFarAlpha: dark ? .92 : 1.45,
       solidNearAlpha: 4.5,

@@ -109,10 +109,13 @@ when something changes.
     when zooming in and shrink when zooming out, like ink on a map. They are set so the fitted view
     looks as designed, with pixel floors and ceilings so nothing vanishes or swamps the screen.
     The map's lines lie flat on the plane; worldlines face the camera.
-  - **The present glows** where each line meets the plane: along a smooth Gaussian in time around
-    the plane (reaching about 5% of the timeline either way), each line and its birth dot are
-    full colour and opaque at the present (lifted towards white in dark mode) and turn darker and
-    more transparent towards the past and the future, so the present stands out. The marker is a
+  - **The present glows** where each line meets the plane, with a **trail** behind it: along half
+    a smooth Gaussian in time below the plane (reaching about 5% of the timeline back), each line
+    and its birth dot are full colour and opaque at the present (lifted towards white in dark mode)
+    and turn darker and more transparent towards the past, so the present stands out and seems to
+    leave a trail as the plane rises. The future above the plane gets no glow and stays faint
+    right from the plane. (Until 2026-12-02 the glow reached both ways, into the future too; the
+    trail was tried behind `?trail=1` first.) The marker is a
     pinpoint (white-hot in dark mode, the line's colour in light mode), at
     most 3.6 px in radius so it stays just wider than the line, inside a star-like bloom
     (`IconLayer`) that breathes gently: a bright narrow centre, a softer glow and a faint 1/r²
@@ -120,11 +123,6 @@ when something changes.
     (until 2026-12-01 the point grew to 20 px in radius and the bloom to 200 px). There is no disc or ring
     on the plane. (A bright wake behind the crossing, a pulsing ripple ring and a shaded ball
     marker were dropped on 2026-12-01.)
-  - **Trail prototype (`?trail=1`, opt-in, being evaluated since 2026-12-02):** the glow around
-    the present only reaches back along the past (half the same Gaussian, about 5% of the
-    timeline), so it becomes a trail behind the glowing point, and the future stays faint right
-    from the plane. Line widths are unchanged; only the `SolidShading` gradient changes. Without
-    the switch the map is unchanged.
   - **Names:** a worldline's optional public name sits beside its glowing point (`TextLayer`, the
     system font in the line's colour, outlined in `--bg`). It grows with the zoom like the lines:
     5.5 px at the fitted zoom, so names are hidden there, fading in between 7 and 9.5 px and never
