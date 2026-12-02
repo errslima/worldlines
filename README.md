@@ -59,11 +59,13 @@ when something changes.
     ocean uses polygon depth bias so the two fills never stack alpha: the past shows softly dimmed
     below the plane, while the future rises clearly above it.
   - **Floor prototype (`?floor=1`, opt-in, being evaluated since 2026-12-02):** the same world
-    (Natural Earth land, borders and coastlines, no ocean fill, drawn opaque) on the floor too, at
+    (Natural Earth ocean, land, borders and coastlines, drawn opaque) on the floor too, at
     the earliest birth under the lines; it slides down with them when the map is kept still. The
     plane's fills cover it, so with the switch the plane's ocean is more see-through (alpha 70
-    instead of 160 dark, 148 light) and the floor's coastlines are bolder. Without the switch the
-    map is unchanged. (The original floor was an OpenFreeMap tile map, dropped on 2026-12-01; this
+    instead of 160 dark, 148 light) and the floor's coastlines are bolder. A black mist fills the
+    gap between the floor and the plane, so the floor fades away as the plane rises from it, and
+    faster where it is seen at a slant (the far side) through more of the mist. Without the switch
+    the map is unchanged. (The original floor was an OpenFreeMap tile map, dropped on 2026-12-01; this
     one is vector, like the plane.)
   - **Time** runs upward as altitude, from the earliest birth to today. The spatial floor frames a
     square around all places with a 28% margin and a ~420 km regional minimum (so single-city

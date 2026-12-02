@@ -106,10 +106,14 @@
   const GLOW_MAX_PX = 84;
   // A worldline's own page draws its line and glowing present point twice as thick.
   const THICK = single ? 2 : 1;
-  // Prototype (?floor=1): the world map on the floor too, at the earliest birth under the lines, with
-  // no ocean fill, drawn opaque. The plane's ocean is more see-through so the floor shows below it.
-  // The floor slides down with the lines when the map is kept still.
+  // Prototype (?floor=1): the world map on the floor too, at the earliest birth under the lines, drawn
+  // opaque. The plane's ocean is more see-through so the floor shows below it.
+  // The floor slides down with the lines when the map is kept still. A black mist fills the gap
+  // between the floor and the plane, so the floor fades away as the plane rises from it.
   const FLOOR = new URLSearchParams(location.search).has('floor');
+  // How thick the mist is: the share of the floor's light left after looking straight down through a
+  // gap the height of the whole timeline is e^-FLOOR_MIST.
+  const FLOOR_MIST = 1.5;
 
   // Shading by shape: paths and circles are flat, like vector strokes (0), or glowing points (1). A
   // glowing point has a core lifted towards white by `lift`, fading into its colour, and a soft
@@ -191,6 +195,42 @@ layout(std140) uniform solidUniforms {
     solidBandLow: -1e9, solidBandHigh: 1e9, solidBandSoft: 1,
   };
   const solid = new SolidShading();
+
+  // The floor's black mist: each point of the floor is seen through the gap up to the plane along the
+  // line to the camera, so slanted views (the far side of the floor) look through more of it.
+  const mistModule = {
+    name: 'mist',
+    fs: `
+layout(std140) uniform mistUniforms {
+  float gap;
+  float density;
+} mist;
+`,
+    uniformTypes: { gap: 'f32', density: 'f32' },
+  };
+  const MIST_INJECT = {
+    'vs:#decl': 'out float mist_path;',
+    'vs:DECKGL_FILTER_GL_POSITION': `
+  vec3 mist_ray = project.cameraPosition - geometry.position.xyz;
+  mist_path = length(mist_ray) / max(mist_ray.z, 1e-3 * length(mist_ray));
+`,
+    'fs:#decl': 'in float mist_path;',
+    'fs:DECKGL_FILTER_COLOR': `
+  if (picking.isActive < 0.5) color.rgb *= exp(-mist.density * mist.gap * mist_path);
+`,
+  };
+  class MistShading extends deck.LayerExtension {
+    getShaders() {
+      return { modules: [mistModule], inject: MIST_INJECT };
+    }
+
+    draw() {
+      this.setShaderModuleProps({ mist: { gap: this.props.mistGap, density: this.props.mistDensity } });
+    }
+  }
+  MistShading.extensionName = 'MistShading';
+  MistShading.defaultProps = { mistGap: 0, mistDensity: 0 };
+  const mist = new MistShading();
 
   // Mercator, in km on a sphere of the Earth's mean radius (true scale at the equator), cut at
   // ±85.05° like web maps, so the world is a square.
@@ -599,9 +639,17 @@ layout(std140) uniform solidUniforms {
     }
 
     const landAlpha = dark ? 192 : 182;
-    const floorStatic = { ...planeStatic, modelMatrix: [...modelMatrix.slice(0, 14), lift * heightKm, 1], parameters: NO_DEPTH };
+    // The floor lies at h - s, so it is s of the timeline below the plane.
+    const floorStatic = {
+      ...planeStatic, modelMatrix: [...modelMatrix.slice(0, 14), lift * heightKm, 1], parameters: NO_DEPTH,
+      extensions: [mist], mistGap: s * heightKm, mistDensity: FLOOR_MIST / heightKm,
+    };
     const fills = [
       ...(FLOOR ? [
+        new deck.SolidPolygonLayer({
+          id: 'floor-ocean', data: world.ocean, getPolygon: (d) => d,
+          getFillColor: [...tokens.ocean, 255], ...floorStatic,
+        }),
         new deck.SolidPolygonLayer({
           id: 'floor-land', data: world.land, getPolygon: (d) => d,
           getFillColor: [...tokens.land, 255], ...floorStatic,
