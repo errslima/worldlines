@@ -196,6 +196,9 @@ when something changes.
 - **Zoomed to that line:** the view fits just that line (with the ~420 km regional minimum so
   surrounding coastlines and borders remain visible), and time runs from its birth to its end
   (`today` when still living).
+- **Twice as thick** (since 2026-12-02): the line (its past and future) and its glowing present
+  point, pinpoint and bloom alike, are drawn at twice the front page's sizes, pixel floors and
+  ceilings included (`THICK` in `map.js`). The front page is unchanged.
 - The header has the title, the line's **name** (if it has one) after a dot in the line's colour,
   and an **"All worldlines"** button back to the front page. A named line's page title is
   "<name> · The worldlines project".

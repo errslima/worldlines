@@ -104,6 +104,8 @@
   // The present point stays a pinpoint at any zoom, and its bloom never grows past GLOW_MAX_PX.
   const POINT_PX = [1.4, 3.6];
   const GLOW_MAX_PX = 84;
+  // A worldline's own page draws its line and glowing present point twice as thick.
+  const THICK = single ? 2 : 1;
 
   // Shading by shape: paths and circles are flat, like vector strokes (0), or glowing points (1). A
   // glowing point has a core lifted towards white by `lift`, fading into its colour, and a soft
@@ -516,7 +518,7 @@ layout(std140) uniform solidUniforms {
       solidNearAlpha: 4.5,
     };
     const strokes = {
-      widthUnits: 'common', widthMinPixels: .15, widthMaxPixels: 3.5, capRounded: true, jointRounded: true, billboard: true,
+      widthUnits: 'common', widthMinPixels: .15 * THICK, widthMaxPixels: 3.5 * THICK, capRounded: true, jointRounded: true, billboard: true,
       ...gradient,
     };
     const ink = { widthUnits: 'common', widthMinPixels: .15, widthMaxPixels: 3.6, capRounded: true, jointRounded: true, billboard: false };
@@ -571,7 +573,7 @@ layout(std140) uniform solidUniforms {
     const hovered = (d) => d.index === hoveredIndex;
     const nameSize = (d) => (hovered(d) ? Math.max(namePx, NAME_HOVER_PX) : namePx);
     // Clear of the glowing point's bright centre (when active).
-    const nameOffset = (d) => (d.active ? 7 + nameSize(d) * .35 : 4 + nameSize(d) * .25);
+    const nameOffset = (d) => (d.active ? 7 * THICK + nameSize(d) * .35 : 4 * THICK + nameSize(d) * .25);
     const named = placeNames(labels.filter((d) => scene.names[d.index] && (nameFade > 0 || hovered(d))));
     const nameTriggers = `${theme}:${hoveredIndex}:${namePx}`;
 
@@ -631,7 +633,7 @@ layout(std140) uniform solidUniforms {
       new deck.PathLayer({
         id: `past${suffix}`, data: past, getPath: (d) => d.past,
         getColor: (d) => [...base(d.index), alphaScale(d.index, 245, 255, 55)],
-        getWidth: (d) => km((focus(d.index) > 0 ? .3 : .23) * widen),
+        getWidth: (d) => km((focus(d.index) > 0 ? .3 : .23) * widen * THICK),
         ...strokes, widthMaxPixels: strokes.widthMaxPixels * widen, ...band, ...common, pickable: pickable && common.pickable,
       }),
     ];
@@ -670,7 +672,7 @@ layout(std140) uniform solidUniforms {
       new deck.PathLayer({
         id: 'future', data: futures, getPath: (d) => d.path,
         getColor: (d) => [...base(d.index), alphaScale(d.index, 62, 150, 26)],
-        getWidth: (d) => km(focus(d.index) > 0 ? .24 : .17),
+        getWidth: (d) => km((focus(d.index) > 0 ? .24 : .17) * THICK),
         ...strokes, ...common,
       }),
 
@@ -679,7 +681,7 @@ layout(std140) uniform solidUniforms {
         id: 'glow', data: present,
         iconAtlas: glowAtlas, iconMapping: GLOW_MAPPING, getIcon: () => 'glow',
         getPosition: (d) => d.marker, sizeUnits: 'common', billboard: true, alphaCutoff: .001,
-        getSize: (d) => km((focus(d.index) > 0 ? 40 : 32) + 4 * d.pulse), sizeMinPixels: 14, sizeMaxPixels: GLOW_MAX_PX,
+        getSize: (d) => km(((focus(d.index) > 0 ? 40 : 32) + 4 * d.pulse) * THICK), sizeMinPixels: 14 * THICK, sizeMaxPixels: GLOW_MAX_PX * THICK,
         getColor: (d) => [...base(d.index), alphaScale(d.index, dark ? 238 : 169, dark ? 255 : 219, 50)],
         opacity, pickable: false, parameters: NO_DEPTH,
         updateTriggers: { getColor: `${theme}:${hoveredIndex}`, getSize: `${hoveredIndex}:${time}:${kmPerPx}` },
@@ -687,7 +689,7 @@ layout(std140) uniform solidUniforms {
       new deck.ScatterplotLayer({
         id: 'markers', data: present, getPosition: (d) => d.marker,
         radiusUnits: 'common', billboard: true, extensions: [solid], solidShape: 'point', solidLift: dark ? 1 : .15,
-        getRadius: (d) => km(focus(d.index) > 0 ? 2.2 : 1.8), radiusMinPixels: POINT_PX[0], radiusMaxPixels: POINT_PX[1],
+        getRadius: (d) => km((focus(d.index) > 0 ? 2.2 : 1.8) * THICK), radiusMinPixels: POINT_PX[0] * THICK, radiusMaxPixels: POINT_PX[1] * THICK,
         getFillColor: (d) => [...base(d.index), alphaScale(d.index, 255, 255, 130)],
         ...common,
       }),
