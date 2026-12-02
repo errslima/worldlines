@@ -411,25 +411,60 @@ layout(std140) uniform solidUniforms {
     if (id) location.href = new URL(`line/${id}`, ROOT).href;
   });
 
-  // Fit all 8 corners of the space-time volume comfortably between the floating header and controls.
+  // Fit the worldlines themselves (every point of their curves in space and time, plus a box
+  // MIN_SPAN_KM across around them for the region) comfortably between the floating header and
+  // controls, at every bearing the auto-orbit turns to. With no lines, the default area's volume.
   function fit() {
     const width = container.clientWidth, height = container.clientHeight;
     if (!width || !height) return;
-    const h = scene.side / 2, topZ = scene.heightKm;
-    const corners = [0, topZ].flatMap((z) => [[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, y]) => [x, y, z]));
-    const target = [0, 0, topZ * .46];
+    const topZ = scene.heightKm;
+    const points = scene.lines.flat().map((p) => [p.x, p.y, p.t * topZ]);
+    const h = points.length ? MIN_SPAN_KM / 2 : scene.side / 2;
+    const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
+    const cx = points.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : 0;
+    const cy = points.length ? (Math.min(...ys) + Math.max(...ys)) / 2 : 0;
+    const all = [...points, ...[0, topZ].flatMap((z) => [[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, y]) => [cx + x, cy + y, z]))];
+    // Only points near the edges of the picture matter. The narrow lens is close to orthographic, so
+    // at each bearing keep those within 3% of the furthest out sideways and up or down.
+    const keep = new Set();
+    const sinT = Math.sin(TILT * Math.PI / 180), cosT = Math.cos(TILT * Math.PI / 180);
+    for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12, cos = Math.cos(a), sin = Math.sin(a);
+      for (const f of [([x, y]) => x * cos + y * sin, ([x, y, z]) => (y * cos - x * sin) * sinT + z * cosT]) {
+        const values = all.map(f), lo = Math.min(...values), hi = Math.max(...values), tol = (hi - lo) * .03;
+        values.forEach((v, j) => (v <= lo + tol || v >= hi - tol) && keep.add(j));
+      }
+    }
+    const corners = [...keep].map((j) => all[j]);
+    const target = [cx, cy, topZ * .46];
     const minX = width * .07, maxX = width * .93, minY = height * .15, maxY = height * .9;
-    const fits = (zoom) => [0, 15, 30, 45, 60, 75].every((rotationOrbit) => {
-      const viewport = view.makeViewport({ width, height, viewState: { ...viewState, target, zoom, rotationOrbit } });
-      return corners.every((corner) => {
-        const [x, y] = viewport.project(corner);
-        return x >= minX && x <= maxX && y >= minY && y <= maxY;
-      });
-    });
-    let low = -12, high = 24;
-    for (let i = 0; i < 30; i++) {
-      const mid = (low + high) / 2;
-      if (fits(mid)) low = mid; else high = mid;
+    const viewports = (zoom) => Array.from({ length: 24 }, (_, i) => (
+      view.makeViewport({ width, height, viewState: { ...viewState, target, zoom, rotationOrbit: i * 15 } })));
+    const fits = (zoom) => viewports(zoom).every((viewport) => corners.every((corner) => {
+      const [x, y] = viewport.project(corner);
+      return x >= minX && x <= maxX && y >= minY && y <= maxY;
+    }));
+    const fitZoom = () => {
+      let low = -12, high = 24;
+      for (let i = 0; i < 24; i++) {
+        const mid = (low + high) / 2;
+        if (fits(mid)) low = mid; else high = mid;
+      }
+      return low;
+    };
+    // The camera turns about the target, so raise or lower it until the lines' highest and lowest
+    // points (over every bearing) sit centred between the header and controls, and fit again.
+    let low = fitZoom();
+    for (let pass = 0; pass < 2; pass++) {
+      let top = Infinity, bottom = -Infinity;
+      for (const viewport of viewports(low)) {
+        for (const corner of corners) {
+          const y = viewport.project(corner)[1];
+          top = Math.min(top, y); bottom = Math.max(bottom, y);
+        }
+      }
+      target[2] += ((minY + maxY) / 2 - (top + bottom) / 2) * 2 ** -low / Math.cos(TILT * Math.PI / 180);
+      low = fitZoom();
     }
     kmPerPx = 2 ** -low;
     // Zooming stays between a little wider than the fit and street level.

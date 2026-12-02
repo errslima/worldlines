@@ -156,8 +156,16 @@ when something changes.
     scrolling or pinching zooms, from 3 levels wider than the fit to 12 levels closer; it can't
     tilt below 8°. Pinches have no inertia (`MapController` in `map.js`): deck.gl's pinch inertia
     divides by the time between the last move and the lift, often 0 ms on phones, which flung
-    the zoom to its limit. The zoom is the largest at which the volume's 8
-    corners fit between the header and bottom controls at every bearing.
+    the zoom to its limit. The zoom is the largest at which **the worldlines themselves** (every
+    point of their curves in space and time, plus a ~420 km box around their centre so a
+    single-city line still shows its region) fit between the header and bottom controls at every
+    bearing the auto-orbit turns to, every 15°. The camera turns about a target whose height is set
+    so the lines' highest and lowest points over all bearings sit centred between the header and
+    controls. Only points near the edge at some bearing are checked (within 3% of the extremes,
+    treating the narrow lens as orthographic), so fitting stays quick on resize. With no lines it
+    fits the default area's volume. (Until 2026-12-02 it fitted the 8 corners of the whole
+    space-time box, a square 28% wider than the places' largest span, about a fixed target at 46% of
+    its height, which left lines spread east to west small and low on screen.)
   - **Coordinates:** Mercator x and y in km (on a sphere of 6,371 km, true scale at the equator, so
     a projected km is shorter on the ground away from it: about 0.64 km at 50°), relative to the
     centre of the floor, so precision holds at street level; altitude in the same km. The projection is
@@ -185,9 +193,9 @@ when something changes.
 
 - The same plane, animation, scrubber and toggle as the front page (`line.html` loads `map.js`,
   which reads the ID from the path), showing **only that worldline**. Other lines are hidden.
-- **Zoomed to that line:** the view fits just its places (with the 28% margin and ~420 km regional
-  minimum so surrounding coastlines and borders remain visible), and time runs from its birth to
-  its end (`today` when still living).
+- **Zoomed to that line:** the view fits just that line (with the ~420 km regional minimum so
+  surrounding coastlines and borders remain visible), and time runs from its birth to its end
+  (`today` when still living).
 - The header has the title, the line's **name** (if it has one) after a dot in the line's colour,
   and an **"All worldlines"** button back to the front page. A named line's page title is
   "<name> · The worldlines project".
