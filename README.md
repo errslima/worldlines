@@ -120,6 +120,11 @@ when something changes.
     (until 2026-12-01 the point grew to 20 px in radius and the bloom to 200 px). There is no disc or ring
     on the plane. (A bright wake behind the crossing, a pulsing ripple ring and a shaded ball
     marker were dropped on 2026-12-01.)
+  - **Trail prototype (`?trail=1`, opt-in, being evaluated since 2026-12-02):** the glow around
+    the present only reaches back along the past (half the same Gaussian, about 5% of the
+    timeline), so it becomes a trail behind the glowing point, and the future stays faint right
+    from the plane. Line widths are unchanged; only the `SolidShading` gradient changes. Without
+    the switch the map is unchanged.
   - **Names:** a worldline's optional public name sits beside its glowing point (`TextLayer`, the
     system font in the line's colour, outlined in `--bg`). It grows with the zoom like the lines:
     5.5 px at the fitted zoom, so names are hidden there, fading in between 7 and 9.5 px and never
