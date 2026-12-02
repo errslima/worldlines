@@ -64,7 +64,9 @@ when something changes.
     plane's fills cover it, so with the switch the plane's ocean is more see-through (alpha 70
     instead of 160 dark, 148 light) and the floor's coastlines are bolder. A black mist fills the
     gap between the floor and the plane, so the floor fades away as the plane rises from it, and
-    faster where it is seen at a slant (the far side) through more of the mist. Without the switch
+    faster where it is seen at a slant (the far side) through more of the mist. The floor's ocean
+    reaches four times the world's size and fades out softly at its rim, so the mist fills the
+    space around the map too and the floor has no square edge. Without the switch
     the map is unchanged. (The original floor was an OpenFreeMap tile map, dropped on 2026-12-01; this
     one is vector, like the plane.)
   - **Time** runs upward as altitude, from the earliest birth to today. The spatial floor frames a

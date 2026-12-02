@@ -197,26 +197,36 @@ layout(std140) uniform solidUniforms {
   const solid = new SolidShading();
 
   // The floor's black mist: each point of the floor is seen through the gap up to the plane along the
-  // line to the camera, so slanted views (the far side of the floor) look through more of it.
+  // line to the camera, so slanted views (the far side of the floor) look through more of it. The
+  // floor's ocean reaches well past the world, so the mist fills the space around the map too, and
+  // fades out from fadeFrom to fadeTo km from the world's centre, so the floor has no edge.
   const mistModule = {
     name: 'mist',
     fs: `
 layout(std140) uniform mistUniforms {
   float gap;
   float density;
+  float fadeFrom;
+  float fadeTo;
+  vec3 camera;
+  vec2 origin;
 } mist;
 `,
-    uniformTypes: { gap: 'f32', density: 'f32' },
+    uniformTypes: {
+      gap: 'f32', density: 'f32', fadeFrom: 'f32', fadeTo: 'f32', camera: 'vec3<f32>', origin: 'vec2<f32>',
+    },
   };
   const MIST_INJECT = {
-    'vs:#decl': 'out float mist_path;',
-    'vs:DECKGL_FILTER_GL_POSITION': `
-  vec3 mist_ray = project.cameraPosition - geometry.position.xyz;
-  mist_path = length(mist_ray) / max(mist_ray.z, 1e-3 * length(mist_ray));
-`,
-    'fs:#decl': 'in float mist_path;',
+    'vs:#decl': 'out vec3 mist_position;',
+    'vs:DECKGL_FILTER_GL_POSITION': 'mist_position = geometry.position.xyz;',
+    'fs:#decl': 'in vec3 mist_position;',
     'fs:DECKGL_FILTER_COLOR': `
-  if (picking.isActive < 0.5) color.rgb *= exp(-mist.density * mist.gap * mist_path);
+  if (picking.isActive < 0.5) {
+    vec3 ray = mist.camera - mist_position;
+    float path = length(ray) / max(ray.z, 1e-3 * length(ray));
+    color.rgb *= exp(-mist.density * mist.gap * path);
+    color.a *= 1.0 - smoothstep(mist.fadeFrom, mist.fadeTo, length(mist_position.xy - mist.origin));
+  }
 `,
   };
   class MistShading extends deck.LayerExtension {
@@ -225,11 +235,17 @@ layout(std140) uniform mistUniforms {
     }
 
     draw() {
-      this.setShaderModuleProps({ mist: { gap: this.props.mistGap, density: this.props.mistDensity } });
+      const { mistGap, mistDensity, mistFadeFrom, mistFadeTo, mistOrigin } = this.props;
+      this.setShaderModuleProps({
+        mist: {
+          gap: mistGap, density: mistDensity, fadeFrom: mistFadeFrom, fadeTo: mistFadeTo,
+          camera: this.context.viewport.cameraPosition, origin: mistOrigin,
+        },
+      });
     }
   }
   MistShading.extensionName = 'MistShading';
-  MistShading.defaultProps = { mistGap: 0, mistDensity: 0 };
+  MistShading.defaultProps = { mistGap: 0, mistDensity: 0, mistFadeFrom: 1e9, mistFadeTo: 2e9, mistOrigin: [0, 0] };
   const mist = new MistShading();
 
   // Mercator, in km on a sphere of the Earth's mean radius (true scale at the equator), cut at
@@ -346,6 +362,9 @@ layout(std140) uniform mistUniforms {
   // In Mercator, meridians and parallels are straight, so the world's outline is a rectangle.
   const outline = [[-180, -MAX_LAT], [180, -MAX_LAT], [180, MAX_LAT], [-180, MAX_LAT]].map(([lon, lat]) => project(lon, lat));
   world.ocean = [outline];
+  // The floor's ocean, FLOOR_REACH times the world's size, centred on it like the world.
+  const FLOOR_REACH = 4;
+  world.floorOcean = [outline.map(([x, y]) => [x * FLOOR_REACH, y * FLOOR_REACH])];
   world.rim = [[...outline, outline[0]]];
   for (let lat = -75; lat <= 75; lat += 15) world.graticule.push([project(-180, lat), project(180, lat)]);
   for (let lon = -165; lon <= 165; lon += 15) world.graticule.push([project(lon, -80), project(lon, 80)]);
@@ -643,11 +662,13 @@ layout(std140) uniform mistUniforms {
     const floorStatic = {
       ...planeStatic, modelMatrix: [...modelMatrix.slice(0, 14), lift * heightKm, 1], parameters: NO_DEPTH,
       extensions: [mist], mistGap: s * heightKm, mistDensity: FLOOR_MIST / heightKm,
+      mistFadeFrom: 1.5 * Math.PI * RADIUS, mistFadeTo: FLOOR_REACH * Math.PI * RADIUS,
+      mistOrigin: [-scene.centre[0], -scene.centre[1]],
     };
     const fills = [
       ...(FLOOR ? [
         new deck.SolidPolygonLayer({
-          id: 'floor-ocean', data: world.ocean, getPolygon: (d) => d,
+          id: 'floor-ocean', data: world.floorOcean, getPolygon: (d) => d,
           getFillColor: [...tokens.ocean, 255], ...floorStatic,
         }),
         new deck.SolidPolygonLayer({
