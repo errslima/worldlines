@@ -52,23 +52,22 @@ when something changes.
 - **The map** (`static/assets/map.js`) shows all **approved** worldlines in space and time over a
   softly lit radial background. It **automatically centres on the places where worldlines exist**,
   zooming out as they spread; with none it shows Europe and the Atlantic.
-  - **No ground map.** The only map is the **"now" plane**: the whole world in the **Mercator
-    projection** (cut at ±85.05° like web maps, so the world is a square), with quiet archival fills (ocean `--plane-ocean`, land `--plane-land`), a fine
-    hairline 15° graticule (`--plane-graticule`), crisp thin country borders (`--plane-border`),
-    coastlines and the world's outer edge (`--plane-coast`), and no labels. Land writes depth first and
-    ocean uses polygon depth bias so the two fills never stack alpha: the past shows softly dimmed
-    below the plane, while the future rises clearly above it.
-  - **Floor prototype (`?floor=1`, opt-in, being evaluated since 2026-12-02):** the same world
-    (Natural Earth ocean, land, borders and coastlines, drawn opaque) on the floor too, at
-    the earliest birth under the lines; it slides down with them when the map is kept still. The
-    plane's fills cover it, so with the switch the plane's ocean is more see-through (alpha 70
-    instead of 160 dark, 148 light) and the floor's coastlines are bolder. A black mist fills the
-    gap between the floor and the plane, so the floor fades away as the plane rises from it, and
-    faster where it is seen at a slant (the far side) through more of the mist. The floor's ocean
-    reaches four times the world's size and fades out softly at its rim, so the mist fills the
-    space around the map too and the floor has no square edge. Without the switch
-    the map is unchanged. (The original floor was an OpenFreeMap tile map, dropped on 2026-12-01; this
-    one is vector, like the plane.)
+  - **Two maps:** the **"now" plane** and the **floor**. The plane is the whole world in the
+    **Mercator projection** (cut at ±85.05° like web maps, so the world is a square), with quiet
+    archival fills (ocean `--plane-ocean`, land `--plane-land`), a fine hairline 15° graticule
+    (`--plane-graticule`), crisp thin country borders (`--plane-border`), coastlines and the world's
+    outer edge (`--plane-coast`), and no labels. Land writes depth first and ocean uses polygon
+    depth bias so the two fills never stack alpha: the past shows softly dimmed below the plane,
+    while the future rises clearly above it. The plane's ocean is see-through (alpha 70) so the
+    floor shows below it.
+  - **The floor** (since 2026-12-02; evaluated behind `?floor=1` that day, then made the default)
+    is the same world (Natural Earth ocean, land, borders and bolder coastlines, drawn opaque) at
+    the earliest birth under the lines; it slides down with them when the map is kept still. A
+    black mist fills the gap between the floor and the plane, so the floor fades away as the plane
+    rises from it, and faster where it is seen at a slant (the far side) through more of the mist.
+    The floor's ocean reaches four times the world's size and fades out softly at its rim, so the
+    mist fills the space around the map too and the floor has no square edge. (Before, the plane
+    was the only map, with its ocean at alpha 160 dark, 148 light.)
   - **Time** runs upward as altitude, from the earliest birth to today. The spatial floor frames a
     square around all places with a 28% margin and a ~420 km regional minimum (so single-city
     worldlines still show nearby coastlines and borders), with altitude scaled to 72% of that span.
@@ -194,6 +193,7 @@ when something changes.
     plane's borders taken from its tiles. On 2026-12-01 the owner dropped the ground map, switched
     to Equal Earth in deck.gl, and refined the cartography, compositing, camera lens, curves and
     motion choreography. Later that day the owner switched the plane to Mercator.
+    On 2026-12-02 a vector floor map returned, under a black mist.
 - **Map stack:** [deck.gl](https://deck.gl/) 9 only (`Deck` with an `OrbitView`), vendored. No
   tiles or other map service.
 - **Styling:** colours come from tokens in `style.css` with light and dark sets: worldlines

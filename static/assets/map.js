@@ -106,11 +106,10 @@
   const GLOW_MAX_PX = 84;
   // A worldline's own page draws its line and glowing present point twice as thick.
   const THICK = single ? 2 : 1;
-  // Prototype (?floor=1): the world map on the floor too, at the earliest birth under the lines, drawn
-  // opaque. The plane's ocean is more see-through so the floor shows below it.
-  // The floor slides down with the lines when the map is kept still. A black mist fills the gap
-  // between the floor and the plane, so the floor fades away as the plane rises from it.
-  const FLOOR = new URLSearchParams(location.search).has('floor');
+  // The world map is on the floor too, at the earliest birth under the lines, drawn opaque. The
+  // plane's ocean is see-through enough for the floor to show below it. The floor slides down with
+  // the lines when the map is kept still. A black mist fills the gap between the floor and the
+  // plane, so the floor fades away as the plane rises from it.
   // How thick the mist is: the share of the floor's light left after looking straight down through a
   // gap the height of the whole timeline is e^-FLOOR_MIST.
   const FLOOR_MIST = 1.5;
@@ -666,24 +665,23 @@ layout(std140) uniform mistUniforms {
       mistOrigin: [-scene.centre[0], -scene.centre[1]],
     };
     const fills = [
-      ...(FLOOR ? [
-        new deck.SolidPolygonLayer({
-          id: 'floor-ocean', data: world.floorOcean, getPolygon: (d) => d,
-          getFillColor: [...tokens.ocean, 255], ...floorStatic,
-        }),
-        new deck.SolidPolygonLayer({
-          id: 'floor-land', data: world.land, getPolygon: (d) => d,
-          getFillColor: [...tokens.land, 255], ...floorStatic,
-        }),
-        new deck.PathLayer({
-          id: 'floor-borders', data: world.borders, getPath: (d) => d,
-          getColor: [...tokens.border, 255], getWidth: km(.105), ...ink, ...floorStatic,
-        }),
-        new deck.PathLayer({
-          id: 'floor-coasts', data: world.coasts, getPath: (d) => d,
-          getColor: [...tokens.coast, 255], getWidth: km(.3), ...ink, ...floorStatic,
-        }),
-      ] : []),
+      // The floor, under the plane.
+      new deck.SolidPolygonLayer({
+        id: 'floor-ocean', data: world.floorOcean, getPolygon: (d) => d,
+        getFillColor: [...tokens.ocean, 255], ...floorStatic,
+      }),
+      new deck.SolidPolygonLayer({
+        id: 'floor-land', data: world.land, getPolygon: (d) => d,
+        getFillColor: [...tokens.land, 255], ...floorStatic,
+      }),
+      new deck.PathLayer({
+        id: 'floor-borders', data: world.borders, getPath: (d) => d,
+        getColor: [...tokens.border, 255], getWidth: km(.105), ...ink, ...floorStatic,
+      }),
+      new deck.PathLayer({
+        id: 'floor-coasts', data: world.coasts, getPath: (d) => d,
+        getColor: [...tokens.coast, 255], getWidth: km(.3), ...ink, ...floorStatic,
+      }),
       // The "now" plane: land writes depth first, and ocean uses depthBias so it never paints
       // over land (preventing double-alpha occlusion over continents while filling lake holes).
       new deck.SolidPolygonLayer({
@@ -694,7 +692,7 @@ layout(std140) uniform mistUniforms {
       }),
       new deck.SolidPolygonLayer({
         id: 'ocean', data: world.ocean, getPolygon: (d) => d,
-        getFillColor: [...tokens.ocean, FLOOR ? 70 : dark ? 160 : 148],
+        getFillColor: [...tokens.ocean, 70],
         ...planeStatic,
         parameters: { depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2 },
       }),
